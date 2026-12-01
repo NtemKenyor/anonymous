@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 whisper_card.py — pull a random message from the API and render it as
-shareable story cards (1080×1920 by default), then optionally publish each
+shareable story cards (1080x1920 by default), then optionally publish each
 card to Facebook as its own post + auto-CTA comment.
 
 Usage:
@@ -11,9 +11,6 @@ Usage:
     python whisper_card.py --exclude-id 42
     python whisper_card.py --keep           # don't wipe cards/ before writing
     python whisper_card.py --no-social      # skip FB even if enabled
-
-Env (optional — only used when USE_LOCAL_SERVER is False):
-    AUTH token overrides, if you later add auth to the API.
 """
 
 from __future__ import annotations
@@ -35,9 +32,13 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 # ============================================================
 # EDIT ME — server mode
 # ============================================================
-# Flip to True for local development, False for production.
-# USE_LOCAL_SERVER = True
-USE_LOCAL_SERVER = os.environ.get("USE_LOCAL_SERVER", "false").strip().lower() in ("1", "true", "yes", "on")
+def env_bool(name: str, default: bool = False) -> bool:
+    v = os.environ.get(name)
+    if v is None or v.strip() == "":
+        return default
+    return v.strip().lower() in ("1", "true", "yes", "y", "on")
+
+USE_LOCAL_SERVER = env_bool("USE_LOCAL_SERVER", False)
 
 LOCAL_SERVER_URL  = "http://localhost/safedeal/anonymous/web_app/server.php"
 REMOTE_SERVER_URL = "https://roynek.com/anonymous/web_app/server.php"
@@ -45,8 +46,8 @@ REMOTE_SERVER_URL = "https://roynek.com/anonymous/web_app/server.php"
 LOCAL_CARDS_BASE_URL  = "http://localhost/safedeal/anonymous/web_app/cards"
 REMOTE_CARDS_BASE_URL = "https://roynek.com/anonymous/web_app/cards"
 
-SERVER_URL       = LOCAL_SERVER_URL  if USE_LOCAL_SERVER else REMOTE_SERVER_URL
-CARDS_BASE_URL   = LOCAL_CARDS_BASE_URL if USE_LOCAL_SERVER else REMOTE_CARDS_BASE_URL
+SERVER_URL     = LOCAL_SERVER_URL       if USE_LOCAL_SERVER else REMOTE_SERVER_URL
+CARDS_BASE_URL = LOCAL_CARDS_BASE_URL   if USE_LOCAL_SERVER else REMOTE_CARDS_BASE_URL
 
 # ============================================================
 # EDIT ME — brand identity
@@ -64,14 +65,17 @@ FB_POST_TO       = "photos"        # "photos" | "feed" | "reels"
 
 FB_LINK = "https://roynek.com/anonymous/web_app/"
 
+# NOTE: keep these ASCII-only. The downstream FB API rejects non-ASCII
+# on some servers (UnicodeEncodeError on print()). ascii_safe() also
+# protects us, but ASCII here documents the intent.
 FB_POST_TEXT = (
-    "A whisper from the void. 👀\n\n"
-    "Send your own anonymous message or confession → {link}"
+    "A whisper from the void.\n\n"
+    "Send your own anonymous message or confession -> {link}"
 )
 
 FB_CTA_TEXT = (
     "Got a secret, confession, or anonymous message of your own?\n"
-    "Drop it here → {link} 🤍"
+    "Drop it here -> {link}"
 )
 
 # Timing (seconds)
@@ -111,6 +115,29 @@ STYLE_ALIAS = {
     "wide": "wide", "tw": "wide", "twitter": "wide",
 }
 DEFAULT_STYLE = "story"
+
+# ============================================================
+# SANITIZE — downstream FB server is ASCII-only
+# ============================================================
+def ascii_safe(text: str) -> str:
+    """
+    Replace common typography with ASCII equivalents, then drop anything
+    that is still non-ASCII (emojis). Never raises.
+    """
+    if not text:
+        return ""
+    replacements = {
+        "\u2192": "->",     # right arrow
+        "\u2190": "<-",     # left arrow
+        "\u2018": "'", "\u2019": "'",   # curly single quotes
+        "\u201C": '"', "\u201D": '"',   # curly double quotes
+        "\u2013": "-", "\u2014": "-",   # en/em dash
+        "\u2026": "...",                # ellipsis
+        "\u00A0": " ",                  # non-breaking space
+    }
+    for k, v in replacements.items():
+        text = text.replace(k, v)
+    return text.encode("ascii", "ignore").decode("ascii")
 
 # ============================================================
 # API
@@ -471,14 +498,21 @@ def send_to_social_media_api(platform, link, text, media=None, area=None,
                               x_comm_id=None, fb_post_to=None):
     api_url = f"https://roynek.com/alltrenders/codes/python_API/social-media/{platform}"
     payload = {
-        "link_2_post": link, "message": text, "media": media,
-        "pages_ordered_ids": area, "comm_id": x_comm_id, "post_to": fb_post_to,
+        "link_2_post": link,
+        "message": ascii_safe(text),
+        "media": media,
+        "pages_ordered_ids": area,
+        "comm_id": x_comm_id,
+        "post_to": fb_post_to,
     }
     headers = {"Content-Type": "application/json"}
-    print(json.dumps(payload, ensure_ascii=False))
+    # ensure_ascii=True so our own terminal never dies on non-ASCII
+    print(json.dumps(payload, ensure_ascii=True))
     try:
         r = requests.post(api_url, json=payload, headers=headers, timeout=3000)
-        r.raise_for_status()
+        if r.status_code >= 400:
+            print(f"[facebook] HTTP {r.status_code}: {r.text[:400]}")
+            return None
         return r.text
     except Exception as e:
         print("Social Media Error:", e)
@@ -487,9 +521,13 @@ def send_to_social_media_api(platform, link, text, media=None, area=None,
 
 def post_facebook_comment(post_id, comment_text, area=None):
     api_url = "https://roynek.com/alltrenders/codes/python_API/social-media/facebook/comment"
-    payload = {"post_id": post_id, "message": comment_text, "pages_ordered_ids": area}
+    payload = {
+        "post_id": post_id,
+        "message": ascii_safe(comment_text),
+        "pages_ordered_ids": area,
+    }
     headers = {"Content-Type": "application/json"}
-    print(f"[facebook] Commenting on {post_id}: {comment_text[:80]}…")
+    print(f"[facebook] Commenting on {post_id}: {payload['message'][:80]}...")
     try:
         r = requests.post(api_url, json=payload, headers=headers, timeout=3000)
         print(f"[facebook] Status: {r.status_code}")
@@ -552,11 +590,11 @@ def post_cards_to_facebook(
 
     base = public_base_url.rstrip("/")
     if not base:
-        print("[facebook] ✗ CARDS_BASE_URL is empty — cannot build media URLs.")
+        print("[facebook] X CARDS_BASE_URL is empty - cannot build media URLs.")
         return results
 
     pre = random.randint(*pre_delay)
-    print(f"[facebook] Sleeping {pre}s before first post…")
+    print(f"[facebook] Sleeping {pre}s before first post...")
     time.sleep(pre)
 
     total = len(card_paths)
@@ -569,14 +607,14 @@ def post_cards_to_facebook(
             brand=BRAND_TITLE,
         )
 
-        print(f"\n[facebook] ── Post {idx}/{total} ── {path.name}")
+        print(f"\n[facebook] -- Post {idx}/{total} -- {path.name}")
         resp = send_to_social_media_api(
             platform="facebook",
             link=link or "",
             text=caption,
             media=url,
             area=str(page_num),
-            # fb_post_to=post_to,
+            fb_post_to=post_to,
         )
         print(f"[facebook] Response: {str(resp)[:300]}")
 
@@ -585,27 +623,27 @@ def post_cards_to_facebook(
         results.append(entry)
 
         if not post_id:
-            print(f"[facebook] ⚠️ Post {idx} did not return a post id — skipping comment.")
+            print(f"[facebook] Post {idx} did not return a post id - skipping comment.")
             if idx < total:
                 d = random.randint(*between_delay)
-                print(f"[facebook] Sleeping {d}s before next post…")
+                print(f"[facebook] Sleeping {d}s before next post...")
                 time.sleep(d)
             continue
 
-        print(f"[facebook] ✅ Post {idx} → {post_id}")
+        print(f"[facebook] OK Post {idx} -> {post_id}")
 
         cd = random.randint(*between_delay)
-        print(f"[facebook] Sleeping {cd}s before CTA comment…")
+        print(f"[facebook] Sleeping {cd}s before CTA comment...")
         time.sleep(cd)
 
         comment_body = cta_text.format(link=link, page=idx, total=total)
         cresp = post_facebook_comment(post_id, comment_body, str(page_num))
         entry["comment"] = cresp
-        print(f"[facebook] ✅ CTA comment posted on {post_id}")
+        print(f"[facebook] OK CTA comment posted on {post_id}")
 
         if idx < total:
             d = random.randint(*between_delay)
-            print(f"[facebook] Sleeping {d}s before next post…")
+            print(f"[facebook] Sleeping {d}s before next post...")
             time.sleep(d)
 
     return results
@@ -632,9 +670,9 @@ def main() -> int:
     style_key = STYLE_ALIAS.get(args.style.lower(), DEFAULT_STYLE)
     font_path = resolve_font(args.font)
 
-    print(f"→ server : {args.server}")
-    print(f"→ cards  : {CARDS_BASE_URL}")
-    print(f"→ social : {'ON' if (POST_TO_FACEBOOK and not args.no_social) else 'off'}")
+    print(f"-> server : {args.server}")
+    print(f"-> cards  : {CARDS_BASE_URL}")
+    print(f"-> social : {'ON' if (POST_TO_FACEBOOK and not args.no_social) else 'off'}")
 
     data = api_random(args.server, args.author, args.exclude_id)
     msg = data.get("message")
@@ -656,7 +694,7 @@ def main() -> int:
                     shutil.rmtree(p)
             except OSError as e:
                 print(f"  ! could not remove {p}: {e}", file=sys.stderr)
-        print(f"  · cleared {outdir}/")
+        print(f"  . cleared {outdir}/")
     outdir.mkdir(parents=True, exist_ok=True)
 
     # ---- Pagination pre-compute ----
@@ -700,19 +738,19 @@ def main() -> int:
         img.save(path, "PNG", optimize=True)
         written.append(path)
 
-    preview = text[:60] + ("…" if len(text) > 60 else "")
-    print(f"✓ picked whisper #{msg['id']}  (\"{preview}\")")
+    preview = text[:60] + ("..." if len(text) > 60 else "")
+    print(f"OK picked whisper #{msg['id']}  (\"{preview}\")")
     print(f"  author : @{args.author}")
-    print(f"  style  : {style_key}  ({W}×{H})")
+    print(f"  style  : {style_key}  ({W}x{H})")
     print(f"  cards  : {page_count}")
     for p in written:
-        print(f"    → {p}")
+        print(f"    -> {p}")
 
     # ---- Facebook ----
     if POST_TO_FACEBOOK and not args.no_social:
-        print("\n" + "─" * 60)
+        print("\n" + "-" * 60)
         print("  FACEBOOK POST")
-        print("─" * 60)
+        print("-" * 60)
 
         results = post_cards_to_facebook(
             written,
@@ -727,9 +765,9 @@ def main() -> int:
         )
 
         ok = sum(1 for r in results if r["ok"])
-        print(f"\n[facebook] ✅ {ok}/{len(written)} posts created")
+        print(f"\n[facebook] OK {ok}/{len(written)} posts created")
         for r in results:
-            tag = "✓" if r["ok"] else "✗"
+            tag = "OK" if r["ok"] else "X"
             print(f"  {tag} {r['card']}  post_id={r['post_id']}")
 
     return 0
