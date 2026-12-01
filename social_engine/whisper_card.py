@@ -10,21 +10,10 @@ Usage:
     python whisper_card.py --style square
     python whisper_card.py --exclude-id 42
     python whisper_card.py --keep           # don't wipe cards/ before writing
+    python whisper_card.py --no-social      # skip FB even if enabled
 
-Env (optional, read from .env next to this file):
-    SERVER_URL             default: http://127.0.0.1/server.php
-    AUTHOR                 default: markup
-    POST_TO_FACEBOOK       default: false  (set "true" to enable)
-    FB_PAGE_NUM            default: 1
-    FB_POST_TO             default: photos
-    FB_PUBLIC_BASE_URL     required for FB posting (e.g. https://your.site/cards)
-    FB_LINK                optional link_2_post (default: CTA link)
-    FB_DELAY_MIN           default: 4
-    FB_DELAY_MAX           default: 8
-    FB_PRE_DELAY_MIN       default: 20
-    FB_PRE_DELAY_MAX       default: 40
-    FB_CTA_TEXT            overrides the auto-comment CTA
-    FB_POST_TEXT           overrides the main post caption
+Env (optional — only used when USE_LOCAL_SERVER is False):
+    AUTH token overrides, if you later add auth to the API.
 """
 
 from __future__ import annotations
@@ -44,11 +33,51 @@ import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # ============================================================
+# EDIT ME — server mode
+# ============================================================
+# Flip to True for local development, False for production.
+USE_LOCAL_SERVER = True
+
+LOCAL_SERVER_URL  = "http://localhost/safedeal/anonymous/web_app/server.php"
+REMOTE_SERVER_URL = "https://roynek.com/anonymous/web_app/server.php"
+
+LOCAL_CARDS_BASE_URL  = "http://localhost/safedeal/anonymous/web_app/cards"
+REMOTE_CARDS_BASE_URL = "https://roynek.com/anonymous/web_app/cards"
+
+SERVER_URL       = LOCAL_SERVER_URL  if USE_LOCAL_SERVER else REMOTE_SERVER_URL
+CARDS_BASE_URL   = LOCAL_CARDS_BASE_URL if USE_LOCAL_SERVER else REMOTE_CARDS_BASE_URL
+
+# ============================================================
 # EDIT ME — brand identity
 # ============================================================
 BRAND_TITLE = "WHISPER"
 BRAND_TAG   = "Anonymous Messages & Confessions"
 BRAND_MARK  = "whisper.app"
+
+# ============================================================
+# EDIT ME — Facebook posting
+# ============================================================
+POST_TO_FACEBOOK = True
+FB_PAGE_NUM      = 14
+FB_POST_TO       = "photos"        # "photos" | "feed" | "reels"
+
+FB_LINK = "https://roynek.com/anonymous/web_app/"
+
+FB_POST_TEXT = (
+    "A whisper from the void. 👀\n\n"
+    "Send your own anonymous message or confession → {link}"
+)
+
+FB_CTA_TEXT = (
+    "Got a secret, confession, or anonymous message of your own?\n"
+    "Drop it here → {link} 🤍"
+)
+
+# Timing (seconds)
+FB_PRE_DELAY_MIN = 20
+FB_PRE_DELAY_MAX = 40
+FB_DELAY_MIN     = 6
+FB_DELAY_MAX     = 12
 
 # ============================================================
 # PALETTE (white / cream editorial)
@@ -67,7 +96,7 @@ ACCENT_2    = (255, 106, 148)
 ACCENT_3    = (255, 196, 120)
 
 # ============================================================
-# SIZES (story is default)
+# SIZES
 # ============================================================
 STYLES = {
     "story":  (1080, 1920, 100, 78, 104),
@@ -81,32 +110,6 @@ STYLE_ALIAS = {
     "wide": "wide", "tw": "wide", "twitter": "wide",
 }
 DEFAULT_STYLE = "story"
-
-# ============================================================
-# SOCIAL — defaults from env
-# ============================================================
-def env_bool(name: str, default: bool = False) -> bool:
-    v = os.environ.get(name)
-    if v is None:
-        return default
-    return v.strip().lower() in ("1", "true", "yes", "y", "on")
-
-CTA_URL = "https://roynek.com/anonymous/web_app/"
-
-# ============================================================
-# ENV LOADER
-# ============================================================
-def load_env(path: Path) -> None:
-    if not path.is_file():
-        return
-    for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        k, v = k.strip(), v.strip().strip("'\"")
-        if k and k not in os.environ:
-            os.environ[k] = v
 
 # ============================================================
 # API
@@ -130,7 +133,7 @@ def api_random(server_url: str, author: str, exclude_id: int | None = None) -> d
     return data
 
 # ============================================================
-# FONTS — local-first
+# FONTS
 # ============================================================
 def resolve_font(explicit: str | None) -> str | None:
     if explicit and Path(explicit).is_file():
@@ -362,11 +365,10 @@ def render_card(
     img = paper_background(W, H)
     draw = ImageDraw.Draw(img, "RGBA")
 
-    header_block_top = int(H * 0.075)
     header_bottom = draw_brand_header(
         img, draw,
         cx=W // 2,
-        top_y=header_block_top,
+        top_y=int(H * 0.075),
         font_title=font_title,
         font_tag=font_tag,
     )
@@ -539,15 +541,9 @@ def post_cards_to_facebook(
     link: str,
     post_text: str,
     cta_text: str,
-    pre_delay: tuple[int, int] = (20, 40),
-    between_delay: tuple[int, int] = (6, 12),
+    pre_delay: tuple[int, int],
+    between_delay: tuple[int, int],
 ) -> list[dict]:
-    """
-    Publish each card as its own Facebook post, then comment with the CTA.
-
-    Returns a list of dicts, one per card:
-        {"card": "<filename>", "post_id": "...", "comment": <resp>|None, "ok": bool}
-    """
     results: list[dict] = []
     if not card_paths:
         print("[facebook] No cards to post.")
@@ -555,7 +551,7 @@ def post_cards_to_facebook(
 
     base = public_base_url.rstrip("/")
     if not base:
-        print("[facebook] ✗ FB_PUBLIC_BASE_URL is empty — cannot build media URLs.")
+        print("[facebook] ✗ CARDS_BASE_URL is empty — cannot build media URLs.")
         return results
 
     pre = random.randint(*pre_delay)
@@ -589,7 +585,6 @@ def post_cards_to_facebook(
 
         if not post_id:
             print(f"[facebook] ⚠️ Post {idx} did not return a post id — skipping comment.")
-            # Still wait a bit before the next post attempt
             if idx < total:
                 d = random.randint(*between_delay)
                 print(f"[facebook] Sleeping {d}s before next post…")
@@ -598,21 +593,15 @@ def post_cards_to_facebook(
 
         print(f"[facebook] ✅ Post {idx} → {post_id}")
 
-        # Small pause before commenting (avoid racing the FB permalink)
         cd = random.randint(*between_delay)
         print(f"[facebook] Sleeping {cd}s before CTA comment…")
         time.sleep(cd)
 
-        comment_body = cta_text.format(
-            link=CTA_URL,
-            page=idx,
-            total=total,
-        )
+        comment_body = cta_text.format(link=link, page=idx, total=total)
         cresp = post_facebook_comment(post_id, comment_body, str(page_num))
         entry["comment"] = cresp
         print(f"[facebook] ✅ CTA comment posted on {post_id}")
 
-        # Pause before the next post (so multiple posts don't look spammy)
         if idx < total:
             d = random.randint(*between_delay)
             print(f"[facebook] Sleeping {d}s before next post…")
@@ -624,20 +613,16 @@ def post_cards_to_facebook(
 # MAIN
 # ============================================================
 def main() -> int:
-    load_env(Path(__file__).with_name(".env"))
-
     ap = argparse.ArgumentParser(description="Render a random whisper as a shareable card.")
     ap.add_argument("--author", default=os.environ.get("AUTHOR", "markup"))
-    ap.add_argument("--server", default=os.environ.get(
-        "SERVER_URL", "http://127.0.0.1/server.php"))
+    ap.add_argument("--server", default=SERVER_URL)
     ap.add_argument("--outdir", default="cards")
     ap.add_argument("--style", default=DEFAULT_STYLE)
     ap.add_argument("--font", default=None)
     ap.add_argument("--exclude-id", type=int, default=None)
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--keep", action="store_true")
-    ap.add_argument("--no-social", action="store_true",
-                    help="Force-disable Facebook publishing for this run")
+    ap.add_argument("--no-social", action="store_true")
     args = ap.parse_args()
 
     if args.seed is not None:
@@ -645,6 +630,10 @@ def main() -> int:
 
     style_key = STYLE_ALIAS.get(args.style.lower(), DEFAULT_STYLE)
     font_path = resolve_font(args.font)
+
+    print(f"→ server : {args.server}")
+    print(f"→ cards  : {CARDS_BASE_URL}")
+    print(f"→ social : {'ON' if (POST_TO_FACEBOOK and not args.no_social) else 'off'}")
 
     data = api_random(args.server, args.author, args.exclude_id)
     msg = data.get("message")
@@ -719,43 +708,21 @@ def main() -> int:
         print(f"    → {p}")
 
     # ---- Facebook ----
-    post_to_fb = env_bool("POST_TO_FACEBOOK", False) and not args.no_social
-    if post_to_fb:
+    if POST_TO_FACEBOOK and not args.no_social:
         print("\n" + "─" * 60)
         print("  FACEBOOK POST")
         print("─" * 60)
 
-        public_base  = os.environ.get("FB_PUBLIC_BASE_URL", "")
-        page_num     = int(os.environ.get("FB_PAGE_NUM", "1"))
-        post_to      = os.environ.get("FB_POST_TO", "photos")
-        fb_link      = os.environ.get("FB_LINK", CTA_URL)
-
-        post_text = os.environ.get(
-            "FB_POST_TEXT",
-            "A whisper from the void. \U0001F440\n\n"
-            "Send your own anonymous message or confession → {link}",
-        )
-        cta_text = os.environ.get(
-            "FB_CTA_TEXT",
-            "Got a secret, confession, or anonymous message of your own?\n"
-            "Drop it here → {link} \U0001F90D",
-        )
-
-        pre_min = int(os.environ.get("FB_PRE_DELAY_MIN", "20"))
-        pre_max = int(os.environ.get("FB_PRE_DELAY_MAX", "40"))
-        bt_min  = int(os.environ.get("FB_DELAY_MIN", "6"))
-        bt_max  = int(os.environ.get("FB_DELAY_MAX", "12"))
-
         results = post_cards_to_facebook(
             written,
-            public_base_url=public_base,
-            page_num=page_num,
-            post_to=post_to,
-            link=fb_link,
-            post_text=post_text,
-            cta_text=cta_text,
-            pre_delay=(pre_min, pre_max),
-            between_delay=(bt_min, bt_max),
+            public_base_url=CARDS_BASE_URL,
+            page_num=FB_PAGE_NUM,
+            post_to=FB_POST_TO,
+            link=FB_LINK,
+            post_text=FB_POST_TEXT,
+            cta_text=FB_CTA_TEXT,
+            pre_delay=(FB_PRE_DELAY_MIN, FB_PRE_DELAY_MAX),
+            between_delay=(FB_DELAY_MIN, FB_DELAY_MAX),
         )
 
         ok = sum(1 for r in results if r["ok"])
