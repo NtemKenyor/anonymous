@@ -1,3 +1,5 @@
 web_app/.env
+social_engine/.env
+
 social_engine/cards
 .venv/*

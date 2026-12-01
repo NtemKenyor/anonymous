@@ -36,7 +36,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 # EDIT ME — server mode
 # ============================================================
 # Flip to True for local development, False for production.
-USE_LOCAL_SERVER = True
+# USE_LOCAL_SERVER = True
+USE_LOCAL_SERVER = os.environ.get("USE_LOCAL_SERVER", "false").strip().lower() in ("1", "true", "yes", "on")
 
 LOCAL_SERVER_URL  = "http://localhost/safedeal/anonymous/web_app/server.php"
 REMOTE_SERVER_URL = "https://roynek.com/anonymous/web_app/server.php"
