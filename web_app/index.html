@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#0b0b10" />
+<title>Ask anonymously</title>
+
+<style>
+  /* ---------- TOKENS ---------- */
+  :root {
+    --bg-0: #07070b;
+    --bg-1: #0e0e16;
+    --bg-2: #15151f;
+    --card: rgba(22, 22, 32, 0.72);
+    --card-solid: #16161f;
+    --fg: #f4f4f8;
+    --muted: #9a9aad;
+    --muted-2: #6e6e80;
+    --border: rgba(255, 255, 255, 0.07);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --accent: #8b6cff;
+    --accent-2: #ff6db1;
+    --accent-glow: rgba(139, 108, 255, 0.45);
+    --ok: #43e08a;
+    --err: #ff6b6b;
+    --radius-lg: 20px;
+    --radius-md: 14px;
+    --radius-sm: 10px;
+    --shadow-card: 0 30px 80px -20px rgba(0,0,0,.7), 0 8px 24px -8px rgba(0,0,0,.5);
+    --shadow-pop: 0 24px 60px -12px rgba(0,0,0,.75);
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    color: var(--fg);
+    background: var(--bg-0);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 20px;
+    position: relative;
+  }
+
+  /* ---------- AMBIENT BACKGROUND ---------- */
+  .bg {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    background:
+      radial-gradient(1200px 800px at 15% -10%, #1c1530 0%, transparent 60%),
+      radial-gradient(900px 700px at 110% 10%, #2a1030 0%, transparent 55%),
+      radial-gradient(1000px 900px at 50% 120%, #101a2b 0%, transparent 60%),
+      linear-gradient(180deg, var(--bg-0) 0%, var(--bg-1) 100%);
+  }
+  .bg::before, .bg::after {
+    content: "";
+    position: absolute;
+    width: 520px; height: 520px;
+    border-radius: 50%;
+    filter: blur(120px);
+    opacity: .55;
+    animation: drift 18s ease-in-out infinite alternate;
+  }
+  .bg::before { background: var(--accent);   top: -120px; left: -140px; }
+  .bg::after  { background: var(--accent-2); bottom: -160px; right: -140px; animation-delay: -6s; }
+  @keyframes drift {
+    from { transform: translate3d(0,0,0) scale(1); }
+    to   { transform: translate3d(40px,-30px,0) scale(1.15); }
+  }
+  /* subtle grain */
+  .bg .grain {
+    position: absolute; inset: 0; opacity: .05; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,\
+<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'>\
+<feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/>\
+</filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+
+  /* ---------- LAYOUT ---------- */
+  .shell {
+    width: 100%;
+    max-width: 560px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    animation: rise .5s cubic-bezier(.2,.7,.2,1) both;
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ---------- BRAND ---------- */
+  .brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 4px;
+  }
+  .brand-logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    font-size: 15px;
+    color: var(--fg);
+  }
+  .brand-mark {
+    width: 30px; height: 30px;
+    border-radius: 9px;
+    background:
+      conic-gradient(from 140deg, var(--accent), var(--accent-2), var(--accent));
+    box-shadow: 0 8px 24px -6px var(--accent-glow), inset 0 0 0 1px rgba(255,255,255,.15);
+    display: grid; place-items: center;
+    position: relative;
+  }
+  .brand-mark::after {
+    content: "";
+    width: 12px; height: 12px; border-radius: 50%;
+    background: rgba(255,255,255,.9);
+    box-shadow: 0 0 20px rgba(255,255,255,.9);
+  }
+  .brand-badge {
+    font-size: 11px;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: rgba(255,255,255,.02);
+    letter-spacing: .02em;
+  }
+
+  /* ---------- CARD ---------- */
+  .card {
+    position: relative;
+    background: var(--card);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 30px 28px 24px;
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+  .card::before {
+    content: "";
+    position: absolute; inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,0) 45%);
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+            mask-composite: exclude;
+    pointer-events: none;
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+  .eyebrow .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 12px var(--ok);
+  }
+
+  h1 {
+    margin: 0 0 8px;
+    font-size: clamp(22px, 3.6vw, 28px);
+    line-height: 1.2;
+    letter-spacing: -.02em;
+    font-weight: 700;
+  }
+  .sub {
+    margin: 0 0 22px;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .sub b {
+    color: var(--fg);
+    font-weight: 600;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    -webkit-background-clip: text;
+            background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  /* ---------- INPUT ---------- */
+  .field {
+    position: relative;
+    border-radius: var(--radius-md);
+    transition: box-shadow .2s, border-color .2s;
+  }
+  .field:focus-within {
+    box-shadow: 0 0 0 4px rgba(139,108,255,.18);
+  }
+  textarea {
+    width: 100%;
+    min-height: 148px;
+    resize: vertical;
+    padding: 16px 16px 44px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: rgba(8, 8, 14, 0.75);
+    color: var(--fg);
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.6;
+    outline: none;
+    transition: border-color .2s, background .2s;
+    display: block;
+  }
+  textarea::placeholder { color: var(--muted-2); }
+  textarea:focus { border-color: rgba(139,108,255,.55); background: rgba(8,8,14,.9); }
+
+  .counter {
+    position: absolute;
+    right: 14px;
+    bottom: 12px;
+    font-size: 11.5px;
+    color: var(--muted-2);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    transition: color .2s;
+  }
+  .counter.warn { color: #ffb86b; }
+  .counter.over { color: var(--err); }
+
+  /* ---------- ACTIONS ---------- */
+  .actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-top: 16px;
+    flex-wrap: wrap;
+  }
+  .hint {
+    font-size: 12.5px;
+    color: var(--muted-2);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .hint svg { flex: none; opacity: .8; }
+
+  .btn {
+    appearance: none;
+    border: none;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 600;
+    border-radius: 12px;
+    padding: 12px 20px;
+    transition: transform .08s ease, box-shadow .2s ease, background .2s ease, opacity .2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+
+  .btn-primary {
+    color: white;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+    box-shadow:
+      0 10px 30px -10px var(--accent-glow),
+      inset 0 1px 0 rgba(255,255,255,.25);
+  }
+  .btn-primary:hover:not(:disabled) {
+    box-shadow:
+      0 14px 36px -10px var(--accent-glow),
+      inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .btn-primary svg { width: 16px; height: 16px; }
+
+  .btn-ghost {
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--border);
+    font-weight: 500;
+    font-size: 13.5px;
+    padding: 9px 14px;
+  }
+  .btn-ghost:hover:not(:disabled) { color: var(--fg); background: rgba(255,255,255,.04); border-color: var(--border-strong); }
+
+  /* ---------- STATUS ---------- */
+  .status {
+    margin-top: 14px;
+    font-size: 13.5px;
+    min-height: 20px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    opacity: 0;
+    transform: translateY(-2px);
+    transition: opacity .2s, transform .2s;
+    padding: 0 2px;
+  }
+  .status.show { opacity: 1; transform: translateY(0); }
+  .status.ok    { color: var(--ok); }
+  .status.error { color: var(--err); }
+  .status .ic {
+    display: inline-grid;
+    place-items: center;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    flex: none;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .status.ok .ic    { background: rgba(67,224,138,.15); color: var(--ok); }
+  .status.error .ic { background: rgba(255,107,107,.15); color: var(--err); }
+
+  /* ---------- DIVIDER + REGISTER LINK ---------- */
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 22px 0 14px;
+    color: var(--muted-2);
+    font-size: 12px;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+  }
+  .divider::before, .divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+  .register-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    border: 1px dashed var(--border-strong);
+    background: rgba(255,255,255,.02);
+    transition: border-color .2s, background .2s;
+  }
+  .register-row:hover { border-color: rgba(139,108,255,.35); background: rgba(139,108,255,.05); }
+  .register-row .text { display: flex; flex-direction: column; gap: 2px; }
+  .register-row .text strong { font-size: 13.5px; font-weight: 600; }
+  .register-row .text span  { font-size: 12px; color: var(--muted); }
+
+  /* ---------- FOOTER ---------- */
+  .foot {
+    text-align: center;
+    color: var(--muted-2);
+    font-size: 12px;
+    padding-top: 4px;
+    display: flex;
+    justify-content: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .foot span { display: inline-flex; align-items: center; gap: 6px; }
+  .foot svg { opacity: .7; }
+
+  /* ---------- MODAL ---------- */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(4, 4, 8, 0.6);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 20px;
+  }
+  .overlay.open { display: flex; animation: fade .2s ease both; }
+  @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+
+  .modal {
+    width: 100%;
+    max-width: 440px;
+    background: var(--card-solid);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-pop);
+    padding: 26px 24px 22px;
+    animation: pop .25s cubic-bezier(.2,.7,.2,1) both;
+    position: relative;
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(14px) scale(.98); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .modal h2 {
+    margin: 0 0 8px;
+    font-size: 19px;
+    letter-spacing: -.01em;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .modal h2 .ico {
+    width: 26px; height: 26px;
+    border-radius: 8px;
+    display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 6px 18px -6px var(--accent-glow);
+    flex: none;
+  }
+  .modal h2 .ico svg { width: 14px; height: 14px; }
+  .modal p {
+    margin: 0 0 18px;
+    color: var(--muted);
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+  .modal label {
+    display: block;
+    font-size: 12.5px;
+    color: var(--muted);
+    margin: 12px 0 6px;
+    font-weight: 500;
+  }
+  .modal label:first-of-type { margin-top: 0; }
+  .modal label .opt { color: var(--muted-2); font-weight: 400; }
+  .modal input {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: rgba(8, 8, 14, 0.75);
+    color: var(--fg);
+    font: inherit;
+    font-size: 14.5px;
+    outline: none;
+    transition: border-color .2s, box-shadow .2s;
+  }
+  .modal input:focus {
+    border-color: rgba(139,108,255,.55);
+    box-shadow: 0 0 0 4px rgba(139,108,255,.16);
+  }
+  .modal input:disabled { opacity: .7; cursor: not-allowed; }
+
+  .modal .err {
+    color: var(--err);
+    font-size: 12.5px;
+    min-height: 18px;
+    margin-top: 8px;
+  }
+  .modal .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 22px;
+  }
+  .modal .actions .btn { padding: 11px 18px; font-size: 14px; }
+
+  .close-x {
+    position: absolute;
+    top: 14px; right: 14px;
+    width: 30px; height: 30px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--muted-2);
+    cursor: pointer;
+    display: grid; place-items: center;
+    transition: background .15s, color .15s;
+  }
+  .close-x:hover { background: rgba(255,255,255,.06); color: var(--fg); }
+
+  /* ---------- RESPONSIVE ---------- */
+  @media (max-width: 480px) {
+    body { padding: 20px 14px; }
+    .card { padding: 24px 20px 20px; }
+    .actions { flex-direction: column; align-items: stretch; }
+    .btn-primary { justify-content: center; }
+    .hint { justify-content: center; }
+  }
+
+  /* ---------- MOTION PREFERENCES ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001s !important; transition-duration: .001s !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="bg" aria-hidden="true"><div class="grain"></div></div>
+
+<div class="shell">
+  <!-- Brand -->
+  <header class="brand">
+    <div class="brand-logo">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>Whisper</span>
+    </div>
+    <span class="brand-badge">Anonymous · End‑to‑end private</span>
+  </header>
+
+  <!-- Card -->
+  <main class="card" role="main">
+    <div class="eyebrow"><span class="dot"></span> Inbox open</div>
+    <h1>Send an anonymous message</h1>
+    <p class="sub">
+      To <b id="recipient">someone</b> · they'll never know who wrote it.
+    </p>
+
+    <form id="form" novalidate autocomplete="off">
+      <div class="field">
+        <textarea
+          id="message"
+          name="message"
+          maxlength="1000"
+          placeholder="Ask a question, share a thought, or leave a confession…"
+          required
+          aria-label="Your anonymous message"></textarea>
+        <span class="counter" id="counter" aria-live="polite">0 / 1000</span>
+      </div>
+
+      <div class="actions">
+        <span class="hint">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          Your identity stays private.
+        </span>
+        <button type="submit" class="btn btn-primary" id="sendBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m22 2-7 20-4-9-9-4Z"/>
+            <path d="M22 2 11 13"/>
+          </svg>
+          <span id="sendLabel">Send anonymously</span>
+        </button>
+      </div>
+
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+    </form>
+
+    <div class="divider">or</div>
+
+    <div class="register-row">
+      <div class="text">
+        <strong>Want your own anonymous inbox?</strong>
+        <span>Create a link and start receiving messages.</span>
+      </div>
+      <button type="button" class="btn btn-ghost" id="openRegisterBtn">Register</button>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <span>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
+      </svg>
+      Private by design
+    </span>
+    <span>·</span>
+    <span>No accounts required to reply</span>
+  </footer>
+</div>
+
+<!-- ================= MODAL ================= -->
+<div class="overlay" id="overlay" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <button class="close-x" id="cancelBtn" aria-label="Close">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <path d="M18 6 6 18M6 6l12 12"/>
+      </svg>
+    </button>
+
+    <h2 id="modalTitle">
+      <span class="ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20h9"/>
+          <path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/>
+        </svg>
+      </span>
+      <span id="modalTitleText">Quick setup</span>
+    </h2>
+    <p id="modalCopy">
+      Enter your email once so we can deliver your message.
+    </p>
+
+    <label for="modalEmail">Email</label>
+    <input id="modalEmail" type="email" autocomplete="email" placeholder="name@example.com" />
+
+    <label for="modalName">Username <span class="opt">(optional)</span></label>
+    <input id="modalName" type="text" autocomplete="off" placeholder="auto-generated" maxlength="32" />
+
+    <div class="err" id="modalErr" role="alert"></div>
+
+    <div class="actions">
+      <button type="button" class="btn btn-ghost" id="modalCancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="registerBtn">Continue</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ============ CONFIG ============
+  const SERVER = 'server.php';
+  const LS_KEY = 'aq.sender';
+  const params = new URLSearchParams(location.search);
+
+  const $ = (id) => document.getElementById(id);
+  const isSha = (v) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+  const isValidEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+
+  async function safeJson(res) {
+    const text = await res.text();
+    if (!text) throw new Error(`Empty response from server (HTTP ${res.status})`);
+    try { return JSON.parse(text); }
+    catch {
+      console.error('Non-JSON response:', text.slice(0, 500));
+      throw new Error(`Server returned non-JSON (HTTP ${res.status}).`);
+    }
+  }
+
+  function suggestUsername(email) {
+    if (!email || !email.includes('@')) return '';
+    const local = email.split('@')[0].toLowerCase();
+    let s = local.replace(/[^a-z0-9_]/g, '_').replace(/_+/g, '_').replace(/^[_\d]+|_+$/g, '');
+    if (s.length < 3) s = 'user_' + s;
+    return s.slice(0, 32);
+  }
+
+  // ============ AUTHOR (from URL) ============
+  const pathUser = location.pathname.replace(/^\/+|\/+$/g, '').split('/').pop();
+  const authorUsername =
+    params.get('auth') ||
+    (pathUser && pathUser !== 'index.html' ? pathUser : '') ||
+    '';
+
+  // ============ SENDER (localStorage) ============
+  function loadSender() {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (!obj || !isSha(obj.userid) || !obj.email) return null;
+      return obj;
+    } catch { return null; }
+  }
+  function saveSender(s) {
+    try { localStorage.setItem(LS_KEY, JSON.stringify({ userid: s.userid, email: s.email, username: s.username || '' })); }
+    catch {}
+  }
+  function clearSender() { try { localStorage.removeItem(LS_KEY); } catch {} }
+
+  let sender = loadSender();
+
+  // ============ DOM ============
+  const recipientEl = $('recipient');
+  const form        = $('form');
+  const textarea    = $('message');
+  const counterEl   = $('counter');
+  const sendBtn     = $('sendBtn');
+  const sendLabel   = $('sendLabel');
+  const statusEl    = $('status');
+
+  const overlay        = $('overlay');
+  const modalTitleText = $('modalTitleText');
+  const modalCopy      = $('modalCopy');
+  const modalEmail     = $('modalEmail');
+  const modalName      = $('modalName');
+  const modalErr       = $('modalErr');
+  const registerBtn    = $('registerBtn');
+  const cancelBtn      = $('cancelBtn');
+  const modalCancel    = $('modalCancel');
+  const openRegisterBtn = $('openRegisterBtn');
+
+  // ============ BRAND LABEL ============
+  (function refreshAuthorLabel() {
+    recipientEl.textContent = authorUsername ? '@' + authorUsername : 'someone';
+    document.title = authorUsername ? `Ask @${authorUsername} anonymously` : 'Ask anonymously';
+  })();
+
+  // ============ COUNTER ============
+  function updateCounter() {
+    const n = textarea.value.length;
+    const max = 1000;
+    counterEl.textContent = `${n} / ${max}`;
+    counterEl.classList.toggle('warn', n > max * 0.85 && n <= max);
+    counterEl.classList.toggle('over', n > max);
+  }
+  textarea.addEventListener('input', updateCounter);
+  updateCounter();
+
+  // ============ STATUS ============
+  let statusTimer = null;
+  function setStatus(msg, kind = '') {
+    clearTimeout(statusTimer);
+    if (!msg) { statusEl.className = 'status'; statusEl.textContent = ''; return; }
+    const ic = kind === 'error' ? '!' : '✓';
+    statusEl.className = 'status show ' + kind;
+    statusEl.innerHTML = `<span class="ic" aria-hidden="true">${ic}</span><span></span>`;
+    statusEl.querySelector('span:last-child').textContent = msg;
+
+    if (kind === 'ok') {
+      statusTimer = setTimeout(() => {
+        statusEl.classList.remove('show');
+      }, 4500);
+    }
+  }
+
+  // ============ MODAL ============
+  let modalMode = 'sender'; // 'sender' | 'author' | 'register'
+  let pendingResolve = null;
+  let nameEditedByUser = false;
+  let suggestTimer = null;
+
+  function applySuggestion() {
+    if (nameEditedByUser) return;
+    modalName.value = suggestUsername(modalEmail.value.trim());
+  }
+  modalEmail.addEventListener('input', () => {
+    clearTimeout(suggestTimer);
+    suggestTimer = setTimeout(applySuggestion, 120);
+  });
+  modalName.addEventListener('input', () => { nameEditedByUser = true; });
+
+  function openModal(mode) {
+    modalMode = mode;
+    modalErr.textContent = '';
+
+    if (mode === 'author') {
+      modalTitleText.textContent = 'Register this author';
+      modalCopy.textContent =
+        `@${authorUsername} hasn't set up their inbox yet. Enter their email once to create it — then we'll deliver your message.`;
+      modalEmail.value = '';
+      modalName.value = authorUsername;
+      modalName.disabled = true;
+      nameEditedByUser = true;
+    } else if (mode === 'register') {
+      modalTitleText.textContent = 'Create your inbox';
+      modalCopy.textContent =
+        'Register once to receive anonymous messages at your own link. Choose a username people can find you by.';
+      modalEmail.value = sender?.email || '';
+      modalName.value  = sender?.username || '';
+      modalName.disabled = false;
+      nameEditedByUser = !!sender?.username;
+      if (!nameEditedByUser) applySuggestion();
+    } else {
+      modalTitleText.textContent = 'Quick setup';
+      modalCopy.textContent =
+        "Enter your email once so we can deliver your message. You'll be able to send to anyone, anonymously.";
+      modalEmail.value = sender?.email || '';
+      modalName.value  = sender?.username || '';
+      modalName.disabled = false;
+      nameEditedByUser = !!sender?.username;
+      if (!nameEditedByUser) applySuggestion();
+    }
+
+    overlay.classList.add('open');
+    overlay.setAttribute('aria-hidden', 'false');
+    setTimeout(() => modalEmail.focus(), 60);
+    return new Promise((resolve) => { pendingResolve = resolve; });
+  }
+  function closeModal(result) {
+    overlay.classList.remove('open');
+    overlay.setAttribute('aria-hidden', 'true');
+    if (pendingResolve) { pendingResolve(result); pendingResolve = null; }
+  }
+  cancelBtn.addEventListener('click', () => closeModal(null));
+  modalCancel.addEventListener('click', () => closeModal(null));
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(null); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && overlay.classList.contains('open')) closeModal(null);
+  });
+
+  openRegisterBtn.addEventListener('click', async () => {
+    const result = await openModal('register');
+    if (result && result.kind === 'register') {
+      setStatus(`Welcome, @${result.username} — your inbox is live.`, 'ok');
+    }
+  });
+
+  // ============ REGISTER ============
+  async function submitRegister() {
+    const email = modalEmail.value.trim();
+    const name  = modalName.value.trim();
+    modalErr.textContent = '';
+
+    if (!isValidEmail(email)) {
+      modalErr.textContent = 'Please enter a valid email.';
+      modalEmail.focus();
+      return;
+    }
+
+    registerBtn.disabled = true;
+    registerBtn.textContent = 'Continuing…';
+    try {
+      const isAuthor = modalMode === 'author';
+      const isRegisterOnly = modalMode === 'register';
+      const res = await fetch(`${SERVER}?action=register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          username: isAuthor ? authorUsername : name,
+          is_author: isAuthor,
+        }),
+      });
+      const data = await safeJson(res);
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Registration failed');
+
+      if (isAuthor) { closeModal({ kind: 'author', username: data.username }); return; }
+
+      const s = { userid: data.userid, email: data.email, username: data.username };
+      saveSender(s);
+      sender = s;
+      closeModal({ kind: isRegisterOnly ? 'register' : 'sender', ...s });
+    } catch (err) {
+      modalErr.textContent = err.message || 'Network error';
+    } finally {
+      registerBtn.disabled = false;
+      registerBtn.textContent = 'Continue';
+    }
+  }
+  registerBtn.addEventListener('click', submitRegister);
+  [modalEmail, modalName].forEach((el) => {
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); submitRegister(); }
+    });
+  });
+
+  // ============ SUBMIT MESSAGE ============
+  function setSending(on) {
+    sendBtn.disabled = on;
+    sendLabel.textContent = on ? 'Sending…' : 'Send anonymously';
+  }
+
+  async function postSubmit(s) {
+    const payload = {
+      message: textarea.value.trim(),
+      author_username: authorUsername,
+      email: s?.email || '',
+      userid: s?.userid || '',
+    };
+    const res = await fetch(`${SERVER}?action=submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await safeJson(res);
+    return { res, data };
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!textarea.value.trim()) {
+      setStatus('Write a message first.', 'error');
+      textarea.focus();
+      return;
+    }
+
+    setSending(true);
+    setStatus('');
+
+    try {
+      if (!sender) {
+        const registered = await openModal('sender');
+        if (!registered || registered.kind !== 'sender') {
+          setStatus('Message not sent — setup cancelled.', 'error');
+          return;
+        }
+      }
+
+      let { res, data } = await postSubmit(sender);
+
+      if (!res.ok && data.needs_author_email) {
+        setStatus(`@${authorUsername} hasn't registered yet. Opening setup…`, 'error');
+        const made = await openModal('author');
+        if (!made || made.kind !== 'author') {
+          setStatus('Message not sent — author setup cancelled.', 'error');
+          return;
+        }
+        ({ res, data } = await postSubmit(sender));
+      }
+
+      if (!res.ok && data.needs_email) {
+        clearSender();
+        sender = null;
+        const registered = await openModal('sender');
+        if (!registered || registered.kind !== 'sender') {
+          setStatus('Message not sent — verification failed.', 'error');
+          return;
+        }
+        ({ res, data } = await postSubmit(sender));
+      }
+
+      if (!res.ok || !data.ok) {
+        const raw = data.error || 'Something went wrong';
+        const friendly =
+          raw === 'Author not found'
+            ? `@${authorUsername || 'this author'} hasn't set up an account yet.`
+            : raw;
+        throw new Error(friendly);
+      }
+
+      textarea.value = '';
+      updateCounter();
+      setStatus('Sent anonymously ✓', 'ok');
+    } catch (err) {
+      setStatus(err.message || 'Network error', 'error');
+    } finally {
+      setSending(false);
+    }
+  });
+})();
+</script>
+</body>
+</html>

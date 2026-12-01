@@ -1,0 +1,7 @@
+# .htaccess
+<Files ".env">
+    Require all denied
+</Files>
+
+# nginx snippet
+# location ~ /\.env { deny all; return 404; }
