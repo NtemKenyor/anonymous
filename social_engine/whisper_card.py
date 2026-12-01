@@ -576,7 +576,7 @@ def post_cards_to_facebook(
             text=caption,
             media=url,
             area=str(page_num),
-            fb_post_to=post_to,
+            # fb_post_to=post_to,
         )
         print(f"[facebook] Response: {str(resp)[:300]}")
 
