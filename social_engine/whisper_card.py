@@ -60,7 +60,7 @@ BRAND_MARK  = "whisper.app"
 # EDIT ME — Facebook posting
 # ============================================================
 POST_TO_FACEBOOK = True
-FB_PAGE_NUM      = 14
+FB_PAGE_NUM      = 11
 # FB_POST_TO       = "photos"        # "photos" | "feed" | "reels"
 FB_POST_TO       = None
 
