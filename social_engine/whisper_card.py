@@ -609,22 +609,22 @@ def post_cards_to_facebook(
         )
 
         print(f"\n[facebook] -- Post {idx}/{total} -- {path.name}")
-        # resp = send_to_social_media_api(
-        #     platform="facebook",
-        #     link=link or "",
-        #     text=caption,
-        #     media=url,
-        #     area=str(page_num),
-        #     fb_post_to=post_to,
-        # )
         resp = send_to_social_media_api(
             platform="facebook",
-            link="",
-            text="",
+            link=link or "",
+            text=caption,
             media=url,
             area=str(page_num),
             fb_post_to=post_to,
         )
+        # resp = send_to_social_media_api(
+        #     platform="facebook",
+        #     link="",
+        #     text="",
+        #     media=url,
+        #     area=str(page_num),
+        #     fb_post_to=post_to,
+        # )
         print(f"[facebook] Response: {str(resp)[:300]}")
 
         post_id = extract_post_id_from_response(resp) if resp else None
