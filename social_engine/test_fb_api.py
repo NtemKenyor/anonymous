@@ -24,7 +24,7 @@ API_BASE = "https://roynek.com/alltrenders/codes/python_API/social-media"
 PAGE_ID = "11"                                     # your FB page id
 MEDIA   = "https://roynek.com/anonymous/web_app/cards/whisper-287-20261202-031124-1of2.png"
 MESSAGE = "A whisper"
-LINK    = "https://roynek.com/anonymous/web_app/"
+LINK    = ""
 # -----------------
 
 def probe(label: str, payload: dict):
