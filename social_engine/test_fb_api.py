@@ -22,8 +22,8 @@ API_BASE = "https://roynek.com/alltrenders/codes/python_API/social-media"
 
 # ---- EDIT ME ----
 PAGE_ID = "11"                                     # your FB page id
-MEDIA   = "whisper-287-20261202-031124-1of2.png"
-MESSAGE = ""
+MEDIA   = "https://roynek.com/anonymous/web_app/cards/whisper-287-20261202-031124-1of2.png"
+MESSAGE = "A whisper"
 LINK    = "https://roynek.com/anonymous/web_app/"
 # -----------------
 
