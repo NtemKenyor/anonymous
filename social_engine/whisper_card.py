@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """
-whisper_card.py — pull a random message from the API and render it as
-shareable story cards (1080x1920 by default), then optionally publish each
-card to Facebook as its own post + auto-CTA comment.
+whisper_card.py — pull a random message from the API and render it as a
+single shareable story card (1080x1920 by default), then optionally publish
+that card to Facebook as one post + auto-CTA comment.
+
+One message -> one card -> one post -> one comment. Long messages are
+auto-shrunk in font size so they always fit on a single card.
 """
 
 from __future__ import annotations
@@ -35,8 +38,8 @@ USE_LOCAL_SERVER = env_bool("USE_LOCAL_SERVER", False)
 LOCAL_SERVER_URL  = "http://localhost/safedeal/anonymous/web_app/server.php"
 REMOTE_SERVER_URL = "https://roynek.com/anonymous/web_app/server.php"
 
-LOCAL_CARDS_BASE_URL  = "http://localhost/safedeal/anonymous/social_engine/cards"
-REMOTE_CARDS_BASE_URL = "https://roynek.com/anonymous/social_engine/cards"
+LOCAL_CARDS_BASE_URL  = "http://localhost/safedeal/anonymous/web_app/cards"
+REMOTE_CARDS_BASE_URL = "https://roynek.com/anonymous/web_app/cards"
 
 SERVER_URL     = LOCAL_SERVER_URL       if USE_LOCAL_SERVER else REMOTE_SERVER_URL
 CARDS_BASE_URL = LOCAL_CARDS_BASE_URL   if USE_LOCAL_SERVER else REMOTE_CARDS_BASE_URL
@@ -53,7 +56,7 @@ BRAND_MARK  = "whisper.roynek.com"
 # ============================================================
 POST_TO_FACEBOOK = True
 FB_PAGE_NUM      = 11
-FB_POST_TO       = None          # match chess script; None works
+FB_POST_TO       = None
 FB_LINK          = "https://roynek.com/anonymous/web_app/"
 
 FB_POST_TEXT = (
@@ -71,6 +74,18 @@ FB_PRE_DELAY_MIN = 20
 FB_PRE_DELAY_MAX = 40
 FB_DELAY_MIN     = 6
 FB_DELAY_MAX     = 12
+
+# ============================================================
+# TEXT FITTING — how much to shrink, and how far
+# ============================================================
+# Font sizes as a fraction of the base font_px for the chosen style.
+# The renderer walks DOWN this list until the message fits in one card.
+# The first entry is the "full size" used for short messages.
+FONT_SHRINK_STEPS = [
+    1.00, 0.94, 0.88, 0.82, 0.76, 0.70, 0.64, 0.58, 0.52, 0.46, 0.42,
+]
+# Absolute minimum readable font size (px). Below this, we truncate instead.
+MIN_FONT_PX = 30
 
 # ============================================================
 # PALETTE (white / cream editorial)
@@ -250,24 +265,52 @@ def wrap_text(text: str, font: ImageFont.FreeTypeFont, max_width: int) -> list[s
     return lines
 
 
-def paginate(text: str, font: ImageFont.FreeTypeFont, max_width: int,
-             max_height: int) -> list[str]:
-    lines = wrap_text(text, font, max_width)
-    line_h = int(font.size * 1.4)
+def fit_text_to_card(
+    text: str,
+    font_path: str | None,
+    base_font_px: int,
+    max_width: int,
+    max_height: int,
+) -> tuple[list[str], int, bool]:
+    """
+    Find the largest font size from FONT_SHRINK_STEPS such that the wrapped
+    text fits within (max_width, max_height).
 
-    pages: list[list[str]] = []
-    current: list[str] = []
-    h_used = 0
-    for line in lines:
-        step = line_h if line else int(line_h * 0.6)
-        if h_used + step > max_height and current:
-            pages.append(current)
-            current, h_used = [], 0
-        current.append(line)
-        h_used += step
-    if current:
-        pages.append(current)
-    return ["\n".join(p) for p in pages] or [""]
+    Returns (lines, chosen_font_px, did_truncate).
+    If no size fits and we'd go below MIN_FONT_PX, we use MIN_FONT_PX and
+    truncate the lines to fit, returning did_truncate=True.
+    """
+    best_lines: list[str] | None = None
+    best_size: int = MIN_FONT_PX
+
+    for factor in FONT_SHRINK_STEPS:
+        size = max(MIN_FONT_PX, int(base_font_px * factor))
+        f = load_font(font_path, size)
+        lines = wrap_text(text, f, max_width)
+        line_h = int(size * 1.4)
+        total_h = line_h * len(lines)
+        if total_h <= max_height:
+            return lines, size, False
+        best_lines = lines
+        best_size = size
+
+    # Nothing fit at MIN_FONT_PX either — truncate to what fits.
+    size = MIN_FONT_PX
+    f = load_font(font_path, size)
+    lines = wrap_text(text, f, max_width)
+    line_h = int(size * 1.4)
+    max_lines = max(1, max_height // line_h)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        # add ellipsis to the last line
+        last = lines[-1].rstrip()
+        # keep it fitting the width
+        while last and ImageDraw.Draw(Image.new("RGB", (1, 1))).textbbox(
+            (0, 0), last + "...", font=f
+        )[2] > max_width:
+            last = last[:-1]
+        lines[-1] = last + "..."
+    return lines, size, True
 
 # ============================================================
 # CARD SURFACE
@@ -354,21 +397,18 @@ def draw_brand_header(
     return tag_y + (tag_b[3] - tag_b[1])
 
 # ============================================================
-# CARD RENDER
+# CARD RENDER — single card, no pagination
 # ============================================================
 def render_card(
     message: str,
     author: str,
     style_key: str,
-    page_index: int,
-    page_count: int,
     font_path: str | None,
 ) -> Image.Image:
     W, H, margin, font_px, pad = STYLES[style_key]
 
     font_title  = load_font(font_path, int(font_px * 0.72))
     font_tag    = load_font(font_path, int(font_px * 0.34))
-    font_main   = load_font(font_path, font_px)
     font_footer = load_font(font_path, int(font_px * 0.34))
     font_page   = load_font(font_path, int(font_px * 0.30))
 
@@ -410,22 +450,32 @@ def render_card(
     footer_h = int(font_px * 1.6)
     body_max_h = inner_h - footer_h
 
-    pages = paginate(message, font_main, inner_w, body_max_h)
-    page_count = max(page_count, len(pages))
-    text = pages[min(page_index, len(pages) - 1)]
+    # Fit the whole message onto one card
+    lines, chosen_size, truncated = fit_text_to_card(
+        message,
+        font_path,
+        base_font_px=font_px,
+        max_width=inner_w,
+        max_height=body_max_h,
+    )
+    font_main = load_font(font_path, chosen_size)
+    line_h = int(chosen_size * 1.4)
 
+    if truncated:
+        print(f"  ! message truncated to fit a single card at {chosen_size}px")
+
+    # Faint opening quote, top-left
     try:
-        font_quote = load_font(font_path, int(font_px * 2.4))
+        font_quote = load_font(font_path, int(chosen_size * 2.0))
         draw.text(
-            (card_left + pad - int(font_px * 0.35),
-             card_top + pad - int(font_px * 0.85)),
+            (card_left + pad - int(chosen_size * 0.30),
+             card_top + pad - int(chosen_size * 0.75)),
             "\u201C", font=font_quote, fill=(124, 92, 255, 60),
         )
     except Exception:
         pass
 
-    line_h = int(font_px * 1.4)
-    lines = text.split("\n")
+    # Vertically center the body
     text_h = line_h * len(lines)
     start_y = card_top + pad + max(0, (body_max_h - text_h) // 2)
 
@@ -442,6 +492,7 @@ def render_card(
         )
         y += line_h
 
+    # Footer: attribution (no page counter — always one card)
     footer_y = card_bottom - pad - footer_h + int(font_px * 0.2)
     attr = f"to @{author}  ·  sent anonymously"
     attr_b = measure(draw, attr, font_footer)
@@ -457,14 +508,7 @@ def render_card(
         attr, font=font_footer, fill=INK_SOFT,
     )
 
-    if page_count > 1:
-        page_label = f"{page_index + 1} / {page_count}"
-        pb = measure(draw, page_label, font_page)
-        draw.text(
-            (card_right - pad - (pb[2] - pb[0]), footer_y),
-            page_label, font=font_page, fill=MUTED,
-        )
-
+    # Brand mark at bottom of canvas
     bb = measure(draw, BRAND_MARK, font_page)
     draw.text(
         (W // 2 - (bb[2] - bb[0]) // 2, H - int(H * 0.055)),
@@ -532,12 +576,10 @@ def extract_post_id_from_response(response_text):
     The roynek API returns post_id inside summarised_fb_json:
         {"summarised_fb_json": {"post_id": "...", "photo_id": "...",
                                 "publish_response": {...}}}
-    This function looks there first, then falls back to any other id-shaped value.
     """
     if not response_text:
         return None
 
-    # Parse
     if isinstance(response_text, dict):
         data = response_text
     else:
@@ -547,30 +589,25 @@ def extract_post_id_from_response(response_text):
             m = re.search(r'"post_id"\s*:\s*"(\d+_\d+)"', str(response_text))
             return m.group(1) if m else None
 
-    # 1) Preferred path: summarised_fb_json.post_id
     summary = data.get("summarised_fb_json")
     if isinstance(summary, dict):
         pid = summary.get("post_id")
         if isinstance(pid, str) and pid:
             return pid
-        # Some responses nest it under publish_response
         pub = summary.get("publish_response")
         if isinstance(pub, dict):
             pid = pub.get("post_id") or pub.get("id")
             if isinstance(pid, str) and pid:
                 return pid
-        # As a last resort, any *_id that looks like a page_post id (digits_digits)
         for k, v in summary.items():
             if isinstance(v, str) and re.fullmatch(r"\d+_\d+", v):
                 return v
 
-    # 2) Top-level fallbacks for other API shapes
     for k in ("post_id", "id", "postId"):
         v = data.get(k)
         if isinstance(v, str) and v:
             return v
 
-    # 3) Nested data
     inner = data.get("data")
     if isinstance(inner, dict):
         for k in ("post_id", "id"):
@@ -581,10 +618,10 @@ def extract_post_id_from_response(response_text):
     return None
 
 # ============================================================
-# FACEBOOK PUBLISH — one post per card, CTA comment on each
+# FACEBOOK PUBLISH — one card, one post, one CTA comment
 # ============================================================
-def post_cards_to_facebook(
-    card_paths: list[Path],
+def post_card_to_facebook(
+    card_path: Path,
     *,
     public_base_url: str,
     page_num: int,
@@ -594,77 +631,55 @@ def post_cards_to_facebook(
     cta_text: str,
     pre_delay: tuple[int, int],
     between_delay: tuple[int, int],
-) -> list[dict]:
-    results: list[dict] = []
-    if not card_paths:
-        print("[facebook] No cards to post.")
-        return results
-
+) -> dict:
     base = public_base_url.rstrip("/")
     if not base:
-        print("[facebook] X CARDS_BASE_URL is empty - cannot build media URLs.")
-        return results
+        print("[facebook] X CARDS_BASE_URL is empty - cannot build media URL.")
+        return {"card": card_path.name, "post_id": None, "comment": None, "ok": False}
 
     pre = random.randint(*pre_delay)
-    print(f"[facebook] Sleeping {pre}s before first post...")
+    print(f"[facebook] Sleeping {pre}s before posting...")
     time.sleep(pre)
 
-    total = len(card_paths)
-    for idx, path in enumerate(card_paths, start=1):
-        url = f"{base}/{path.name}"
-        caption = post_text.format(
-            link=link or "",
-            page=idx,
-            total=total,
-            brand=BRAND_TITLE,
-        )
+    url = f"{base}/{card_path.name}"
+    caption = post_text.format(link=link or "", brand=BRAND_TITLE)
 
-        print(f"\n[facebook] -- Post {idx}/{total} -- {path.name}")
-        resp = send_to_social_media_api(
-            platform="facebook",
-            link="",
-            text=caption,
-            media=url,
-            area=str(page_num),
-            fb_post_to=post_to,
-        )
-        print(f"[facebook] Response: {str(resp)[:300]}")
+    print(f"\n[facebook] -- Post -- {card_path.name}")
+    resp = send_to_social_media_api(
+        platform="facebook",
+        link="",
+        text=caption,
+        media=url,
+        area=str(page_num),
+        fb_post_to=post_to,
+    )
+    print(f"[facebook] Response: {str(resp)[:300]}")
 
-        post_id = extract_post_id_from_response(resp) if resp else None
-        entry = {"card": path.name, "post_id": post_id, "comment": None, "ok": bool(post_id)}
-        results.append(entry)
+    post_id = extract_post_id_from_response(resp) if resp else None
+    entry = {"card": card_path.name, "post_id": post_id, "comment": None, "ok": bool(post_id)}
 
-        if not post_id:
-            print(f"[facebook] Post {idx} did not return a post id - skipping comment.")
-            if idx < total:
-                d = random.randint(*between_delay)
-                print(f"[facebook] Sleeping {d}s before next post...")
-                time.sleep(d)
-            continue
+    if not post_id:
+        print("[facebook] Post did not return a post id - skipping comment.")
+        return entry
 
-        print(f"[facebook] OK Post {idx} -> {post_id}")
+    print(f"[facebook] OK Post -> {post_id}")
 
-        cd = random.randint(*between_delay)
-        print(f"[facebook] Sleeping {cd}s before CTA comment...")
-        time.sleep(cd)
+    cd = random.randint(*between_delay)
+    print(f"[facebook] Sleeping {cd}s before CTA comment...")
+    time.sleep(cd)
 
-        comment_body = cta_text.format(link=link, page=idx, total=total)
-        cresp = post_facebook_comment(post_id, comment_body, str(page_num))
-        entry["comment"] = cresp
-        print(f"[facebook] OK CTA comment posted on {post_id}")
+    comment_body = cta_text.format(link=link)
+    cresp = post_facebook_comment(post_id, comment_body, str(page_num))
+    entry["comment"] = cresp
+    print(f"[facebook] OK CTA comment posted on {post_id}")
 
-        if idx < total:
-            d = random.randint(*between_delay)
-            print(f"[facebook] Sleeping {d}s before next post...")
-            time.sleep(d)
-
-    return results
+    return entry
 
 # ============================================================
 # MAIN
 # ============================================================
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Render a random whisper as a shareable card.")
+    ap = argparse.ArgumentParser(description="Render a random whisper as a single shareable card.")
     ap.add_argument("--author", default=os.environ.get("AUTHOR", "markup"))
     ap.add_argument("--server", default=SERVER_URL)
     ap.add_argument("--outdir", default="cards")
@@ -708,60 +723,27 @@ def main() -> int:
         print(f"  . cleared {outdir}/")
     outdir.mkdir(parents=True, exist_ok=True)
 
-    W, H, margin, font_px, pad = STYLES[style_key]
-    font_title = load_font(font_path, int(font_px * 0.72))
-    font_tag   = load_font(font_path, int(font_px * 0.34))
-    font_main  = load_font(font_path, font_px)
-
-    dummy = Image.new("RGB", (10, 10))
-    d = ImageDraw.Draw(dummy)
-    header_bottom = draw_brand_header(
-        Image.new("RGBA", (W, H), (0, 0, 0, 0)), d,
-        cx=W // 2, top_y=int(H * 0.075),
-        font_title=font_title, font_tag=font_tag,
-    )
-    card_top    = header_bottom + int(H * 0.045)
-    card_bottom = H - int(H * 0.095)
-    card_h      = card_bottom - card_top
-    card_w      = W - margin * 2
-    inner_w     = card_w - pad * 2
-    inner_h     = card_h - pad * 2
-    footer_h    = int(font_px * 1.6)
-    body_max_h  = inner_h - footer_h
-
-    pages = paginate(text, font_main, inner_w, body_max_h)
-    page_count = len(pages)
-
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     base = outdir / f"whisper-{msg['id']}-{stamp}"
+    path = base.with_name(base.name + ".png")
 
-    written: list[Path] = []
-    for i in range(page_count):
-        img = render_card(
-            text, args.author, style_key,
-            page_index=i, page_count=page_count,
-            font_path=font_path,
-        )
-        suffix = f"-{i + 1}of{page_count}" if page_count > 1 else ""
-        path = base.with_name(base.name + suffix + ".png")
-        img.save(path, "PNG", optimize=True)
-        written.append(path)
+    print("Rendering card...")
+    img = render_card(text, args.author, style_key, font_path)
+    img.save(path, "PNG", optimize=True)
 
     preview = text[:60] + ("..." if len(text) > 60 else "")
     print(f"OK picked whisper #{msg['id']}  (\"{preview}\")")
     print(f"  author : @{args.author}")
-    print(f"  style  : {style_key}  ({W}x{H})")
-    print(f"  cards  : {page_count}")
-    for p in written:
-        print(f"    -> {p}")
+    print(f"  style  : {style_key}  ({STYLES[style_key][0]}x{STYLES[style_key][1]})")
+    print(f"  card   : {path}")
 
     if POST_TO_FACEBOOK and not args.no_social:
         print("\n" + "-" * 60)
         print("  FACEBOOK POST")
         print("-" * 60)
 
-        results = post_cards_to_facebook(
-            written,
+        result = post_card_to_facebook(
+            path,
             public_base_url=CARDS_BASE_URL,
             page_num=FB_PAGE_NUM,
             post_to=FB_POST_TO,
@@ -772,13 +754,10 @@ def main() -> int:
             between_delay=(FB_DELAY_MIN, FB_DELAY_MAX),
         )
 
-        ok = sum(1 for r in results if r["ok"])
-        with_comments = sum(1 for r in results if r["comment"])
-        print(f"\n[facebook] {ok}/{len(written)} posts created, "
-              f"{with_comments}/{len(written)} with CTA comments")
-        for r in results:
-            tag = "OK" if r["ok"] else "X"
-            print(f"  {tag} {r['card']}  post_id={r['post_id']}")
+        tag = "OK" if result["ok"] else "X"
+        comment_tag = "with CTA comment" if result["comment"] else "no comment"
+        print(f"\n[facebook] {tag} {result['card']}  "
+              f"post_id={result['post_id']}  ({comment_tag})")
 
     return 0
 
