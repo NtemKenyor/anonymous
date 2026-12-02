@@ -35,8 +35,8 @@ USE_LOCAL_SERVER = env_bool("USE_LOCAL_SERVER", False)
 LOCAL_SERVER_URL  = "http://localhost/safedeal/anonymous/web_app/server.php"
 REMOTE_SERVER_URL = "https://roynek.com/anonymous/web_app/server.php"
 
-LOCAL_CARDS_BASE_URL  = "http://localhost/safedeal/anonymous/web_app/cards"
-REMOTE_CARDS_BASE_URL = "https://roynek.com/anonymous/web_app/cards"
+LOCAL_CARDS_BASE_URL  = "http://localhost/safedeal/anonymous/social_engine/cards"
+REMOTE_CARDS_BASE_URL = "https://roynek.com/anonymous/social_engine/cards"
 
 SERVER_URL     = LOCAL_SERVER_URL       if USE_LOCAL_SERVER else REMOTE_SERVER_URL
 CARDS_BASE_URL = LOCAL_CARDS_BASE_URL   if USE_LOCAL_SERVER else REMOTE_CARDS_BASE_URL
