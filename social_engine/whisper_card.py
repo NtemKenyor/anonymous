@@ -503,8 +503,8 @@ def send_to_social_media_api(platform, link, text, media=None, area=None,
         "message": ascii_safe(text),
         "media": media,
         "pages_ordered_ids": area,
-        # "comm_id": x_comm_id,
-        # "post_to": fb_post_to,
+        "comm_id": x_comm_id,
+        "post_to": fb_post_to,
     }
     headers = {"Content-Type": "application/json"}
     # ensure_ascii=True so our own terminal never dies on non-ASCII
@@ -611,7 +611,7 @@ def post_cards_to_facebook(
         print(f"\n[facebook] -- Post {idx}/{total} -- {path.name}")
         resp = send_to_social_media_api(
             platform="facebook",
-            link=link or "",
+            link="",
             text=caption,
             media=url,
             area=str(page_num),
