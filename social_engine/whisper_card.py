@@ -3,14 +3,6 @@
 whisper_card.py — pull a random message from the API and render it as
 shareable story cards (1080x1920 by default), then optionally publish each
 card to Facebook as its own post + auto-CTA comment.
-
-Usage:
-    python whisper_card.py
-    python whisper_card.py --author markup
-    python whisper_card.py --style square
-    python whisper_card.py --exclude-id 42
-    python whisper_card.py --keep           # don't wipe cards/ before writing
-    python whisper_card.py --no-social      # skip FB even if enabled
 """
 
 from __future__ import annotations
@@ -54,21 +46,16 @@ CARDS_BASE_URL = LOCAL_CARDS_BASE_URL   if USE_LOCAL_SERVER else REMOTE_CARDS_BA
 # ============================================================
 BRAND_TITLE = "WHISPER"
 BRAND_TAG   = "Anonymous Messages & Confessions"
-BRAND_MARK  = "whisper.app"
+BRAND_MARK  = "whisper.roynek.com"
 
 # ============================================================
 # EDIT ME — Facebook posting
 # ============================================================
-POST_TO_FACEBOOK = True
+POST_TO_FACEBOOK = False
 FB_PAGE_NUM      = 11
-# FB_POST_TO       = "photos"        # "photos" | "feed" | "reels"
-FB_POST_TO       = None
+FB_POST_TO       = None          # match chess script; None works
+FB_LINK          = "https://roynek.com/anonymous/web_app/"
 
-FB_LINK = "https://roynek.com/anonymous/web_app/"
-
-# NOTE: keep these ASCII-only. The downstream FB API rejects non-ASCII
-# on some servers (UnicodeEncodeError on print()). ascii_safe() also
-# protects us, but ASCII here documents the intent.
 FB_POST_TEXT = (
     "A whisper from the void.\n\n"
     "Send your own anonymous message or confession -> {link}"
@@ -121,20 +108,14 @@ DEFAULT_STYLE = "story"
 # SANITIZE — downstream FB server is ASCII-only
 # ============================================================
 def ascii_safe(text: str) -> str:
-    """
-    Replace common typography with ASCII equivalents, then drop anything
-    that is still non-ASCII (emojis). Never raises.
-    """
     if not text:
         return ""
     replacements = {
-        "\u2192": "->",     # right arrow
-        "\u2190": "<-",     # left arrow
-        "\u2018": "'", "\u2019": "'",   # curly single quotes
-        "\u201C": '"', "\u201D": '"',   # curly double quotes
-        "\u2013": "-", "\u2014": "-",   # en/em dash
-        "\u2026": "...",                # ellipsis
-        "\u00A0": " ",                  # non-breaking space
+        "\u2192": "->", "\u2190": "<-",
+        "\u2018": "'", "\u2019": "'",
+        "\u201C": '"', "\u201D": '"',
+        "\u2013": "-", "\u2014": "-",
+        "\u2026": "...", "\u00A0": " ",
     }
     for k, v in replacements.items():
         text = text.replace(k, v)
@@ -507,7 +488,6 @@ def send_to_social_media_api(platform, link, text, media=None, area=None,
         "post_to": fb_post_to,
     }
     headers = {"Content-Type": "application/json"}
-    # ensure_ascii=True so our own terminal never dies on non-ASCII
     print(json.dumps(payload, ensure_ascii=True))
     try:
         r = requests.post(api_url, json=payload, headers=headers, timeout=3000)
@@ -548,25 +528,56 @@ def post_facebook_comment(post_id, comment_text, area=None):
 
 
 def extract_post_id_from_response(response_text):
+    """
+    The roynek API returns post_id inside summarised_fb_json:
+        {"summarised_fb_json": {"post_id": "...", "photo_id": "...",
+                                "publish_response": {...}}}
+    This function looks there first, then falls back to any other id-shaped value.
+    """
     if not response_text:
         return None
+
+    # Parse
     if isinstance(response_text, dict):
         data = response_text
     else:
         try:
             data = json.loads(response_text)
         except (ValueError, TypeError):
-            m = re.search(r'"?(?:post_)?id"?\s*[:=]\s*"?(\d+_\d+)"?', str(response_text))
+            m = re.search(r'"post_id"\s*:\s*"(\d+_\d+)"', str(response_text))
             return m.group(1) if m else None
 
+    # 1) Preferred path: summarised_fb_json.post_id
+    summary = data.get("summarised_fb_json")
+    if isinstance(summary, dict):
+        pid = summary.get("post_id")
+        if isinstance(pid, str) and pid:
+            return pid
+        # Some responses nest it under publish_response
+        pub = summary.get("publish_response")
+        if isinstance(pub, dict):
+            pid = pub.get("post_id") or pub.get("id")
+            if isinstance(pid, str) and pid:
+                return pid
+        # As a last resort, any *_id that looks like a page_post id (digits_digits)
+        for k, v in summary.items():
+            if isinstance(v, str) and re.fullmatch(r"\d+_\d+", v):
+                return v
+
+    # 2) Top-level fallbacks for other API shapes
     for k in ("post_id", "id", "postId"):
-        if isinstance(data.get(k), str):
-            return data[k]
+        v = data.get(k)
+        if isinstance(v, str) and v:
+            return v
+
+    # 3) Nested data
     inner = data.get("data")
     if isinstance(inner, dict):
         for k in ("post_id", "id"):
-            if isinstance(inner.get(k), str):
-                return inner[k]
+            v = inner.get(k)
+            if isinstance(v, str) and v:
+                return v
+
     return None
 
 # ============================================================
@@ -577,7 +588,7 @@ def post_cards_to_facebook(
     *,
     public_base_url: str,
     page_num: int,
-    post_to: str,
+    post_to: str | None,
     link: str,
     post_text: str,
     cta_text: str,
@@ -617,14 +628,6 @@ def post_cards_to_facebook(
             area=str(page_num),
             fb_post_to=post_to,
         )
-        # resp = send_to_social_media_api(
-        #     platform="facebook",
-        #     link="",
-        #     text="",
-        #     media=url,
-        #     area=str(page_num),
-        #     fb_post_to=post_to,
-        # )
         print(f"[facebook] Response: {str(resp)[:300]}")
 
         post_id = extract_post_id_from_response(resp) if resp else None
@@ -692,7 +695,6 @@ def main() -> int:
     if not text:
         sys.exit("Message is empty.")
 
-    # ---- Clear outdir ----
     outdir = Path(args.outdir)
     if outdir.is_dir() and not args.keep:
         for p in outdir.iterdir():
@@ -706,7 +708,6 @@ def main() -> int:
         print(f"  . cleared {outdir}/")
     outdir.mkdir(parents=True, exist_ok=True)
 
-    # ---- Pagination pre-compute ----
     W, H, margin, font_px, pad = STYLES[style_key]
     font_title = load_font(font_path, int(font_px * 0.72))
     font_tag   = load_font(font_path, int(font_px * 0.34))
@@ -731,7 +732,6 @@ def main() -> int:
     pages = paginate(text, font_main, inner_w, body_max_h)
     page_count = len(pages)
 
-    # ---- Render ----
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     base = outdir / f"whisper-{msg['id']}-{stamp}"
 
@@ -755,7 +755,6 @@ def main() -> int:
     for p in written:
         print(f"    -> {p}")
 
-    # ---- Facebook ----
     if POST_TO_FACEBOOK and not args.no_social:
         print("\n" + "-" * 60)
         print("  FACEBOOK POST")
@@ -774,7 +773,9 @@ def main() -> int:
         )
 
         ok = sum(1 for r in results if r["ok"])
-        print(f"\n[facebook] OK {ok}/{len(written)} posts created")
+        with_comments = sum(1 for r in results if r["comment"])
+        print(f"\n[facebook] {ok}/{len(written)} posts created, "
+              f"{with_comments}/{len(written)} with CTA comments")
         for r in results:
             tag = "OK" if r["ok"] else "X"
             print(f"  {tag} {r['card']}  post_id={r['post_id']}")
