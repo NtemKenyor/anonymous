@@ -55,9 +55,9 @@ BRAND_MARK  = "whisper.roynek.com"
 # EDIT ME — Facebook posting
 # ============================================================
 POST_TO_FACEBOOK = True
-FB_PAGE_NUM      = 11
+FB_PAGE_NUM      = 14
 FB_POST_TO       = None
-FB_LINK          = "https://roynek.com/anonymous/web_app/"
+FB_LINK          = "https://roynek.com/anonymous/web_app/?auth=kensntems"
 
 FB_POST_TEXT = (
     "A whisper from the void.\n\n"
