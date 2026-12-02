@@ -18,10 +18,11 @@ import sys
 import requests
 
 API_BASE = "https://roynek.com/alltrenders/codes/python_API/social-media"
-
+# anonymous/social_engine/cards
 # ---- EDIT ME ----
 PAGE_ID = "11"                                       # your FB page id
-MEDIA   = "https://roynek.com/anonymous/web_app/cards/whisper-287-20261202-031124-1of2.png"
+# MEDIA   = "https://roynek.com/anonymous/web_app/cards/whisper-287-20261202-031124-1of2.png"
+MEDIA   = "https://roynek.com/anonymous/social_engine/cards/whisper-287-20261202-031124-1of2.png"
 MESSAGE = (
     "A whisper from the void.\n\n"
     "Send your own anonymous message or confession -> "
