@@ -24,11 +24,9 @@ PAGE_ID = "11"                                       # your FB page id
 # MEDIA   = "https://roynek.com/anonymous/web_app/cards/whisper-287-20261202-031124-1of2.png"
 MEDIA   = "https://roynek.com/anonymous/social_engine/cards/whisper-287-20261202-031124-1of2.png"
 MESSAGE = (
-    "A whisper from the void.\n\n"
-    "Send your own anonymous message or confession -> "
-    "https://roynek.com/anonymous/web_app/"
+    "A whisper "
 )
-LINK    = "https://roynek.com/anonymous/web_app/"
+LINK    = ""
 # -----------------
 
 
