@@ -41,10 +41,10 @@ def env_bool(name: str, default: bool = False) -> bool:
 
 USE_LOCAL_SERVER = env_bool("USE_LOCAL_SERVER", False)
 
-LOCAL_SERVER_URL  = "http://localhost/safedeal/anonymous/web_app/server.php"
+LOCAL_SERVER_URL  = "http://localhost/anonymous/web_app/server.php"
 REMOTE_SERVER_URL = "https://roynek.com/anonymous/web_app/server.php"
 
-LOCAL_CARDS_BASE_URL  = "http://localhost/safedeal/anonymous/social_engine/cards"
+LOCAL_CARDS_BASE_URL  = "http://localhost/anonymous/social_engine/cards"
 REMOTE_CARDS_BASE_URL = "https://roynek.com/anonymous/social_engine/cards"
 
 SERVER_URL     = LOCAL_SERVER_URL       if USE_LOCAL_SERVER else REMOTE_SERVER_URL
@@ -66,8 +66,7 @@ FB_POST_TO       = None
 FB_LINK          = "https://roynek.com/anonymous/web_app/?auth=kensntems"
 
 FB_POST_TEXT = (
-    "A whisper from the void.\n\n"
-    "Send your own anonymous message or confession -> {link}"
+    "A whisper.\n\n"
 )
 
 FB_CTA_TEXT = (
