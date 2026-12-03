@@ -4,3 +4,6 @@ social_engine/.env
 social_engine/cards
 social_engine/videos
 .venv/*
+
+social_engine/ffmpeg/*
+social_engine/ffmpeg
