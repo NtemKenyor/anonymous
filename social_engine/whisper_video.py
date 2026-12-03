@@ -4,7 +4,7 @@ whisper_video.py - random whisper -> African-accented voice (ElevenLabs) ->
 animated 1080x1920 video with word-by-word highlight -> Facebook (reel or
 normal post) + CTA comment.
 
-Needs:  pip install requests pillow python-dotenv   and ffmpeg on PATH
+Needs:  pip install requests pillow python-dotenv   and ffmpeg (./ffmpeg next to this script, or on PATH)
 
 .env (next to this script):
   ELEVENLABS_API_KEY=sk_...
@@ -59,13 +59,31 @@ def env(name: str, default: str = "") -> str:
 USE_LOCAL_SERVER = env("USE_LOCAL_SERVER", "false").lower() in ("1", "true", "yes", "y", "on")
 
 if USE_LOCAL_SERVER:
-    SERVER_URL      = "http://localhost/anonymous/web_app/server.php"
-    VIDEOS_BASE_URL = "http://localhost/anonymous/social_engine/videos"
+    SERVER_URL      = "http://localhost/safedeal/anonymous/web_app/server.php"
+    VIDEOS_BASE_URL = "http://localhost/safedeal/anonymous/social_engine/videos"
 else:
     SERVER_URL      = "https://roynek.com/anonymous/web_app/server.php"
     VIDEOS_BASE_URL = "https://roynek.com/anonymous/social_engine/videos"
 
 VIDEOS_DIR = HERE / "videos"
+
+
+def find_ffmpeg() -> str | None:
+    """FFMPEG_PATH from .env, then ./ffmpeg (file or folder), then system PATH."""
+    local = HERE / "ffmpeg"
+    candidates = [Path(env("FFMPEG_PATH"))] if env("FFMPEG_PATH") else []
+    candidates.append(local)
+    if local.is_dir():
+        candidates += sorted(local.rglob("ffmpeg"))
+    for c in candidates:
+        if c.is_file():
+            if not os.access(c, os.X_OK):
+                sys.exit(f"ffmpeg found but not executable. Run: chmod +x {c}")
+            return str(c.resolve())
+    return shutil.which("ffmpeg")
+
+
+FFMPEG = find_ffmpeg()
 
 # ============================================================
 # BRAND
@@ -323,7 +341,7 @@ def read_envelope(audio: Path) -> tuple[float, list[float]]:
     """Return (duration_seconds, loudness per video frame scaled 0..1)."""
     rate = 8000
     raw = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(rate),
+        [FFMPEG, "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(rate),
          "-f", "s16le", "-"], capture_output=True, check=True).stdout
     pcm = array.array("h")
     pcm.frombytes(raw[: len(raw) // 2 * 2])
@@ -499,7 +517,7 @@ def render_video(text, author, audio: Path, word_times, intro_words: int,
     if MUSIC_DIR.is_dir():
         music = [p for p in MUSIC_DIR.iterdir() if p.suffix.lower() in (".mp3", ".wav", ".m4a")]
 
-    cmd = ["ffmpeg", "-y", "-v", "error",
+    cmd = [FFMPEG, "-y", "-v", "error",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
            "-i", str(audio)]
     delay = int(LEAD_IN * 1000)
@@ -713,8 +731,12 @@ def main() -> int:
         add_voice(args.add_voice)
         return 0
 
-    if not shutil.which("ffmpeg"):
-        sys.exit("ffmpeg not found on PATH.")
+    if not FFMPEG:
+        sys.exit(f"ffmpeg not found in {HERE} or on PATH.")
+    check = subprocess.run([FFMPEG, "-hide_banner", "-encoders"], capture_output=True, text=True)
+    if check.returncode != 0 or "libx264" not in check.stdout:
+        sys.exit(f"{FFMPEG} cannot run or has no libx264 encoder. {check.stderr[:300]}")
+    print(f"-> ffmpeg   : {FFMPEG}")
     if not VOICE_IDS:
         sys.exit("ELEVENLABS_VOICE_IDS is empty. Run --find-voices first.")
     font_path = resolve_font(args.font)
