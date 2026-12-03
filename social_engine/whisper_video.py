@@ -33,6 +33,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -84,6 +85,10 @@ def find_ffmpeg() -> str | None:
 
 
 FFMPEG = find_ffmpeg()
+# low defaults suit shared hosting; if still killed try ultrafast + 1 thread
+FFMPEG_PRESET  = env("FFMPEG_PRESET", "veryfast")
+FFMPEG_THREADS = env("FFMPEG_THREADS", "2")
+LAST_DIR = HERE / "last_voice"   # saved speech, re-render with --reuse
 
 # ============================================================
 # BRAND
@@ -517,9 +522,10 @@ def render_video(text, author, audio: Path, word_times, intro_words: int,
     if MUSIC_DIR.is_dir():
         music = [p for p in MUSIC_DIR.iterdir() if p.suffix.lower() in (".mp3", ".wav", ".m4a")]
 
-    cmd = [FFMPEG, "-y", "-v", "error",
+    cmd = [FFMPEG, "-y", "-v", "error", "-filter_threads", "1", "-filter_complex_threads", "1",
+           "-threads", "1",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-           "-i", str(audio)]
+           "-threads", "1", "-i", str(audio)]
     delay = int(LEAD_IN * 1000)
     voice = f"[1:a]aresample=48000,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,adelay={delay}:all=1,apad[v]"
     if music:
@@ -530,14 +536,17 @@ def render_video(text, author, audio: Path, word_times, intro_words: int,
     else:
         graph = voice.replace("[v]", "[a]")
     cmd += ["-filter_complex", graph, "-map", "0:v", "-map", "[a]",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", FFMPEG_PRESET, "-crf", "21", "-pix_fmt", "yuv420p",
+            "-threads", FFMPEG_THREADS,
             "-g", str(FPS * 2), "-flags", "+cgop",
             "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
             "-t", f"{total:.3f}", "-movflags", "+faststart", str(out_path)]
 
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    errlog = tempfile.TemporaryFile()
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=errlog)
     levels = [0.0] * BARS
     n_frames = int(total * FPS)
+    n_done = 0
     try:
         for n in range(n_frames):
             t = n / FPS
@@ -591,6 +600,7 @@ def render_video(text, author, audio: Path, word_times, intro_words: int,
             fd = ImageDraw.Draw(frame)
             fd.rectangle([0, H - 12, int(W * (n + 1) / n_frames), H], fill=ACCENT)
             proc.stdin.write(frame.tobytes())
+            n_done += 1
     except BrokenPipeError:
         pass
     finally:
@@ -599,9 +609,18 @@ def render_video(text, author, audio: Path, word_times, intro_words: int,
         except BrokenPipeError:
             pass
 
-    if proc.wait() != 0:
+    code = proc.wait()
+    if code != 0:
         out_path.unlink(missing_ok=True)
-        sys.exit("ffmpeg failed - see the error above.")
+        errlog.seek(0)
+        detail = errlog.read().decode(errors="replace").strip()[-2000:]
+        if code < 0:
+            reason = f"killed by signal {signal.Signals(-code).name}"
+        else:
+            reason = f"exit code {code}"
+        sys.exit(f"ffmpeg failed ({reason}) after {n_done} of {n_frames} frames.\n"
+                 f"{detail or '(ffmpeg printed nothing)'}\n"
+                 "Retry without using credits: python whisper_video.py --reuse --no-social")
     return total
 
 
@@ -720,6 +739,7 @@ def main() -> int:
     ap.add_argument("--exclude-id", type=int, default=None)
     ap.add_argument("--keep", action="store_true", help="keep older videos")
     ap.add_argument("--no-social", action="store_true")
+    ap.add_argument("--reuse", action="store_true", help="re-render the last saved speech")
     ap.add_argument("--find-voices", action="store_true")
     ap.add_argument("--add-voice", metavar="OWNER_ID:VOICE_ID")
     args = ap.parse_args()
@@ -737,30 +757,38 @@ def main() -> int:
     if check.returncode != 0 or "libx264" not in check.stdout:
         sys.exit(f"{FFMPEG} cannot run or has no libx264 encoder. {check.stderr[:300]}")
     print(f"-> ffmpeg   : {FFMPEG}")
-    if not VOICE_IDS:
-        sys.exit("ELEVENLABS_VOICE_IDS is empty. Run --find-voices first.")
     font_path = resolve_font(args.font)
+    audio, meta_file = LAST_DIR / "voice.mp3", LAST_DIR / "meta.json"
 
-    msg, text = pick_message(args.server, args.author, args.exclude_id)
-    print(f"OK picked whisper #{msg['id']}  \"{text[:60]}\"")
-
-    intro = random.choice(SPOKEN_INTROS) if SPOKEN_INTROS and random.random() < INTRO_CHANCE else ""
-    spoken = f"{intro}\n\n{text}" if intro else text
-    voice_id = random.choice(VOICE_IDS)
+    if args.reuse:
+        if not (audio.is_file() and meta_file.is_file()):
+            sys.exit("Nothing saved yet - run once without --reuse.")
+        job = json.loads(meta_file.read_text(encoding="utf-8"))
+        print(f"-> reusing speech for whisper #{job['id']} (no credits used)")
+    else:
+        if not VOICE_IDS:
+            sys.exit("ELEVENLABS_VOICE_IDS is empty. Run --find-voices first.")
+        msg, text = pick_message(args.server, args.author, args.exclude_id)
+        print(f"OK picked whisper #{msg['id']}  \"{text[:60]}\"")
+        intro = random.choice(SPOKEN_INTROS) if SPOKEN_INTROS and random.random() < INTRO_CHANCE else ""
+        spoken = f"{intro}\n\n{text}" if intro else text
+        voice_id = random.choice(VOICE_IDS)
+        print(f"Generating speech (voice {voice_id}, {ELEVEN_MODEL})...")
+        LAST_DIR.mkdir(exist_ok=True)
+        meta_file.unlink(missing_ok=True)
+        word_times = synthesize(spoken, voice_id, audio)
+        job = {"id": int(msg["id"]), "author": args.author, "text": text,
+               "intro_words": len(intro.split()), "word_times": word_times}
+        meta_file.write_text(json.dumps(job), encoding="utf-8")
 
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
-    video = outdir / f"whisper-{int(msg['id'])}-{datetime.now():%Y%m%d-%H%M%S}.mp4"
-
-    with tempfile.TemporaryDirectory() as tmp:
-        audio = Path(tmp) / "voice.mp3"
-        print(f"Generating speech (voice {voice_id}, {ELEVEN_MODEL})...")
-        word_times = synthesize(spoken, voice_id, audio)
-        if not args.keep:
-            clear_old(outdir)
-        print("Rendering video...")
-        duration = render_video(text, args.author, audio, word_times,
-                                len(intro.split()), video, font_path)
+    video = outdir / f"whisper-{job['id']}-{datetime.now():%Y%m%d-%H%M%S}.mp4"
+    if not args.keep:
+        clear_old(outdir)
+    print("Rendering video...")
+    duration = render_video(job["text"], job["author"], audio, job["word_times"],
+                            job["intro_words"], video, font_path)
     video.chmod(0o644)
     print(f"OK video: {video}  ({duration:.1f}s)")
 
