@@ -6,6 +6,11 @@ that card to Facebook as one post + auto-CTA comment.
 
 One message -> one card -> one post -> one comment. Long messages are
 auto-shrunk in font size so they always fit on a single card.
+
+Captions are randomized:
+  - ~EMPTY_CAPTION_CHANCE of posts have no message body at all
+  - 2-5 hashtags are drawn from hashtags.txt (next to this script)
+  - If hashtags.txt is absent, hashtags are skipped
 """
 
 from __future__ import annotations
@@ -76,15 +81,19 @@ FB_DELAY_MIN     = 6
 FB_DELAY_MAX     = 12
 
 # ============================================================
-# TEXT FITTING — how much to shrink, and how far
+# EDIT ME — caption randomness
 # ============================================================
-# Font sizes as a fraction of the base font_px for the chosen style.
-# The renderer walks DOWN this list until the message fits in one card.
-# The first entry is the "full size" used for short messages.
+HASHTAGS_FILE        = Path(__file__).with_name("hashtags.txt")
+HASHTAG_MIN          = 2
+HASHTAG_MAX          = 5
+EMPTY_CAPTION_CHANCE = 0.30   # 0.0 = always include caption, 1.0 = never
+
+# ============================================================
+# TEXT FITTING
+# ============================================================
 FONT_SHRINK_STEPS = [
     1.00, 0.94, 0.88, 0.82, 0.76, 0.70, 0.64, 0.58, 0.52, 0.46, 0.42,
 ]
-# Absolute minimum readable font size (px). Below this, we truncate instead.
 MIN_FONT_PX = 30
 
 # ============================================================
@@ -118,6 +127,38 @@ STYLE_ALIAS = {
     "wide": "wide", "tw": "wide", "twitter": "wide",
 }
 DEFAULT_STYLE = "story"
+
+# ============================================================
+# HASHTAG LOADING
+# ============================================================
+def load_hashtags(path: Path) -> list[str]:
+    """
+    Read hashtags from a text file, one per line.
+    Accepts lines with or without leading '#', skips blanks and comments.
+    Returns a list of normalized strings WITH a leading '#'.
+    """
+    if not path.is_file():
+        return []
+    seen = set()
+    tags = []
+    for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        line = line.lstrip("#").strip()
+        if not line:
+            continue
+        line = re.sub(r"\s+", "_", line)
+        line = re.sub(r"[^\w]", "", line)
+        if not line:
+            continue
+        tag = "#" + line
+        if tag.lower() not in seen:
+            seen.add(tag.lower())
+            tags.append(tag)
+    return tags
+
+HASHTAGS = load_hashtags(HASHTAGS_FILE)
 
 # ============================================================
 # SANITIZE — downstream FB server is ASCII-only
@@ -272,17 +313,6 @@ def fit_text_to_card(
     max_width: int,
     max_height: int,
 ) -> tuple[list[str], int, bool]:
-    """
-    Find the largest font size from FONT_SHRINK_STEPS such that the wrapped
-    text fits within (max_width, max_height).
-
-    Returns (lines, chosen_font_px, did_truncate).
-    If no size fits and we'd go below MIN_FONT_PX, we use MIN_FONT_PX and
-    truncate the lines to fit, returning did_truncate=True.
-    """
-    best_lines: list[str] | None = None
-    best_size: int = MIN_FONT_PX
-
     for factor in FONT_SHRINK_STEPS:
         size = max(MIN_FONT_PX, int(base_font_px * factor))
         f = load_font(font_path, size)
@@ -291,10 +321,7 @@ def fit_text_to_card(
         total_h = line_h * len(lines)
         if total_h <= max_height:
             return lines, size, False
-        best_lines = lines
-        best_size = size
 
-    # Nothing fit at MIN_FONT_PX either — truncate to what fits.
     size = MIN_FONT_PX
     f = load_font(font_path, size)
     lines = wrap_text(text, f, max_width)
@@ -302,9 +329,7 @@ def fit_text_to_card(
     max_lines = max(1, max_height // line_h)
     if len(lines) > max_lines:
         lines = lines[:max_lines]
-        # add ellipsis to the last line
         last = lines[-1].rstrip()
-        # keep it fitting the width
         while last and ImageDraw.Draw(Image.new("RGB", (1, 1))).textbbox(
             (0, 0), last + "...", font=f
         )[2] > max_width:
@@ -450,7 +475,6 @@ def render_card(
     footer_h = int(font_px * 1.6)
     body_max_h = inner_h - footer_h
 
-    # Fit the whole message onto one card
     lines, chosen_size, truncated = fit_text_to_card(
         message,
         font_path,
@@ -464,7 +488,6 @@ def render_card(
     if truncated:
         print(f"  ! message truncated to fit a single card at {chosen_size}px")
 
-    # Faint opening quote, top-left
     try:
         font_quote = load_font(font_path, int(chosen_size * 2.0))
         draw.text(
@@ -475,7 +498,6 @@ def render_card(
     except Exception:
         pass
 
-    # Vertically center the body
     text_h = line_h * len(lines)
     start_y = card_top + pad + max(0, (body_max_h - text_h) // 2)
 
@@ -492,7 +514,6 @@ def render_card(
         )
         y += line_h
 
-    # Footer: attribution (no page counter — always one card)
     footer_y = card_bottom - pad - footer_h + int(font_px * 0.2)
     attr = f"to @{author}  ·  sent anonymously"
     attr_b = measure(draw, attr, font_footer)
@@ -508,7 +529,6 @@ def render_card(
         attr, font=font_footer, fill=INK_SOFT,
     )
 
-    # Brand mark at bottom of canvas
     bb = measure(draw, BRAND_MARK, font_page)
     draw.text(
         (W // 2 - (bb[2] - bb[0]) // 2, H - int(H * 0.055)),
@@ -518,6 +538,33 @@ def render_card(
     return img.convert("RGB")
 
 # ============================================================
+# CAPTION BUILDING — randomized
+# ============================================================
+def build_caption(post_text: str, link: str) -> str:
+    """
+    Assemble the final Facebook caption.
+
+    - Rolls EMPTY_CAPTION_CHANCE: if hit, skips the message body entirely.
+    - Attaches 2..5 random hashtags from HASHTAGS (if the file was loaded).
+    - Result may be "", a single hashtag block, or message + hashtags.
+    """
+    parts: list[str] = []
+
+    if random.random() >= EMPTY_CAPTION_CHANCE:
+        body = post_text.format(link=link or "", brand=BRAND_TITLE).strip()
+        if body:
+            parts.append(body)
+
+    if HASHTAGS:
+        n = random.randint(HASHTAG_MIN, HASHTAG_MAX)
+        n = min(n, len(HASHTAGS))
+        tags = random.sample(HASHTAGS, n)
+        parts.append(" ".join(tags))
+
+    caption = "\n\n".join(parts).strip()
+    return ascii_safe(caption)
+
+# ============================================================
 # SOCIAL MEDIA HELPERS
 # ============================================================
 def send_to_social_media_api(platform, link, text, media=None, area=None,
@@ -525,7 +572,7 @@ def send_to_social_media_api(platform, link, text, media=None, area=None,
     api_url = f"https://roynek.com/alltrenders/codes/python_API/social-media/{platform}"
     payload = {
         "link_2_post": link,
-        "message": ascii_safe(text),
+        "message": text,
         "media": media,
         "pages_ordered_ids": area,
         "comm_id": x_comm_id,
@@ -572,14 +619,8 @@ def post_facebook_comment(post_id, comment_text, area=None):
 
 
 def extract_post_id_from_response(response_text):
-    """
-    The roynek API returns post_id inside summarised_fb_json:
-        {"summarised_fb_json": {"post_id": "...", "photo_id": "...",
-                                "publish_response": {...}}}
-    """
     if not response_text:
         return None
-
     if isinstance(response_text, dict):
         data = response_text
     else:
@@ -642,7 +683,12 @@ def post_card_to_facebook(
     time.sleep(pre)
 
     url = f"{base}/{card_path.name}"
-    caption = post_text.format(link=link or "", brand=BRAND_TITLE)
+    caption = build_caption(post_text, link or "")
+
+    if caption:
+        print(f"[facebook] Caption: {caption[:160]!r}")
+    else:
+        print("[facebook] Caption: (empty — random no-message post)")
 
     print(f"\n[facebook] -- Post -- {card_path.name}")
     resp = send_to_social_media_api(
@@ -697,9 +743,12 @@ def main() -> int:
     style_key = STYLE_ALIAS.get(args.style.lower(), DEFAULT_STYLE)
     font_path = resolve_font(args.font)
 
-    print(f"-> server : {args.server}")
-    print(f"-> cards  : {CARDS_BASE_URL}")
-    print(f"-> social : {'ON' if (POST_TO_FACEBOOK and not args.no_social) else 'off'}")
+    print(f"-> server   : {args.server}")
+    print(f"-> cards    : {CARDS_BASE_URL}")
+    print(f"-> hashtags : {len(HASHTAGS)} loaded"
+          + (f" from {HASHTAGS_FILE.name}" if HASHTAGS_FILE.is_file() else " (file not found, hashtags off)"))
+    print(f"-> empty-caption chance : {int(EMPTY_CAPTION_CHANCE * 100)}%")
+    print(f"-> social   : {'ON' if (POST_TO_FACEBOOK and not args.no_social) else 'off'}")
 
     data = api_random(args.server, args.author, args.exclude_id)
     msg = data.get("message")
