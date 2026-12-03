@@ -1,0 +1,52 @@
+# Whisper — hashtags for anonymous messages & confessions
+# One per line. '#' optional. Blank lines and comment lines are ignored.
+
+# Core
+Whisper
+WhisperApp
+Anonymous
+Anonymously
+Confessions
+Confession
+AnonymousConfession
+AnonymousMessages
+
+# Confession-flavored
+Secrets
+SecretKeeper
+TrueStory
+ConfessToMe
+LateNightConfessions
+MidnightConfessions
+Unspoken
+ThingsISaid
+ThingsIDidntSay
+GuiltyPleasure
+
+# Community / vibe
+SafeSpace
+NoJudgment
+StayAnonymous
+SpeakYourTruth
+SpeakFreely
+LetItOut
+Unfiltered
+RealTalk
+VentSpace
+TellMeEverything
+
+# Curiosity / engagement
+AskMeAnything
+AMA
+AskMe
+SpillTheTea
+WhatWouldYouDo
+TellMeASecret
+YouAreNotAlone
+
+# Lighter
+HotTakes
+Honestly
+JustSaying
+NGL
+ConfessionTime

@@ -4,6 +4,7 @@ whisper_card.py — pull a random message from the API and render it as a
 single shareable story card (1080x1920 by default), then optionally publish
 that card to Facebook as one post + auto-CTA comment.
 
+
 One message -> one card -> one post -> one comment. Long messages are
 auto-shrunk in font size so they always fit on a single card.
 
